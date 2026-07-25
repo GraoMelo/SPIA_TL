@@ -1,0 +1,49 @@
+name: Unit Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.6'
+          cache: true
+
+      - name: Download dependencies
+        run: go mod download
+
+      - name: Run unit tests
+        run: go test -count=1 ./...
+
+      - name: Run vet
+        run: go vet ./...
+
+      - name: Validate schemas and examples
+        run: sh ./scripts/test.sh
+
+      - name: Generate coverage
+        run: |
+          go test -count=1 -coverprofile=coverage_cov -covermode=atomic ./...
+          go tool cover -html=coverage_cov -o coverage.html
+          total=$(go tool cover -func=coverage_cov | awk '/total:/ {gsub(/%/, "", $NF); print $NF}')
+          echo "Total coverage: ${total}%"
+          test "${total}" = "100.0"
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: coverage.html

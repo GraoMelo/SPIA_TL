@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://armorking.github.io/sepia/schemas/receipt.schema.json",
+  "title": "Sepia receipt v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "receipt_id", "job_id", "operation_id", "stage", "status", "records_written", "completed_at_utc", "sepia_version"],
+  "properties": {
+    "schema_version": { "const": "sepia-receipt-v1" },
+    "receipt_id": { "type": "string", "minLength": 1 },
+    "job_id": { "type": "string", "minLength": 1 },
+    "operation_id": { "type": "string", "minLength": 1 },
+    "host_id": { "type": "string" },
+    "stage": { "type": "string", "minLength": 1 },
+    "status": { "type": "string", "minLength": 1 },
+    "input_hash": { "$ref": "#/$defs/sha256" },
+    "output_path": { "type": "string" },
+    "output_hash": { "$ref": "#/$defs/sha256" },
+    "records_written": { "type": "integer", "minimum": 0 },
+    "completed_at_utc": { "type": "string", "format": "date-time" },
+    "sepia_version": { "type": "string" },
+    "warnings": { "type": "array", "items": { "type": "string" } }
+  },
+  "$defs": { "sha256": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$" } }
+}

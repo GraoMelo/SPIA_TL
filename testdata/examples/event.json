@@ -1,0 +1,20 @@
+{
+  "schema_version": "sepia-event-v1",
+  "event_id": "SEP-EVT-SYNTHETIC-1",
+  "operation_id": "SEP-OP-0000000000000000",
+  "bundle_id": "OCT-SYNTHETIC",
+  "host_id": "HOST-SYNTHETIC",
+  "timestamp_utc": "2026-01-01T00:00:00Z",
+  "normalization_state": "normalized",
+  "clock_confidence": 1,
+  "artifact_type": "auth_log",
+  "event_type": "authentication",
+  "action": "login",
+  "outcome": "success",
+  "description": "Synthetic successful login",
+  "raw_reference": { "artifact_id": "SEP-ART-SYNTHETIC", "line": 1 },
+  "source_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "parser_id": "linux-auth-text",
+  "parser_version": "1",
+  "verification_state": "verified"
+}
