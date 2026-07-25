@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
+	"runtime"
 	"testing"
 
 	"github.com/armorking/sepia/internal/domain"
@@ -44,6 +45,9 @@ func TestSafeArchivePath(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			if tt.name == "volume name" && runtime.GOOS != "windows" {
+				t.Skip("filepath.VolumeName is platform-specific")
+			}
 			got, err := safeArchivePath(tt.path, tt.maxLength)
 			if tt.wantErr {
 				if err == nil {
