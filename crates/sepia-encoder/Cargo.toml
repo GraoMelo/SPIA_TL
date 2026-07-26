@@ -1,0 +1,16 @@
+[package]
+name = "sepia-encoder"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Sépia: encoding detection and conversion"
+
+[dependencies]
+sepia-domain = { path = "../sepia-domain" }
+sepia-error = { path = "../sepia-error" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+encoding_rs = "0.8"

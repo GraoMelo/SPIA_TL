@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://armorking.github.io/sepia/schemas/insight.schema.json",
+  "title": "Sepia insight",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["insight_id", "title", "severity", "confidence", "status", "supporting_events", "reason", "created_at_utc"],
+  "properties": {
+    "insight_id": { "type": "string", "minLength": 1 },
+    "title": { "type": "string" },
+    "severity": { "type": "string", "minLength": 1 },
+    "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+    "status": { "type": "string", "minLength": 1 },
+    "episode_ids": { "type": "array", "items": { "type": "string" } },
+    "supporting_events": { "type": "array", "items": { "type": "string" } },
+    "reason": { "type": "string" },
+    "rule_ids": { "type": "array", "items": { "type": "string" } },
+    "created_at_utc": { "type": "string", "format": "date-time" }
+  }
+}

@@ -1,0 +1,19 @@
+[package]
+name = "sepia-rules"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Sépia: detection rules engine"
+
+[dependencies]
+sepia-domain = { path = "../sepia-domain" }
+sepia-error = { path = "../sepia-error" }
+sepia-workspace = { path = "../sepia-workspace" }
+chrono = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_yaml = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }

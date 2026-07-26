@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://armorking.github.io/sepia/schemas/episode.schema.json",
+  "title": "Sepia episode",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["episode_id", "title", "first_seen", "last_seen", "hosts", "event_ids", "deterministic_score"],
+  "properties": {
+    "episode_id": { "type": "string", "minLength": 1 },
+    "title": { "type": "string" },
+    "first_seen": { "type": "string", "format": "date-time" },
+    "last_seen": { "type": "string", "format": "date-time" },
+    "hosts": { "type": "array", "items": { "type": "string" } },
+    "users": { "type": "array", "items": { "type": "string" } },
+    "event_ids": { "type": "array", "items": { "type": "string" } },
+    "deterministic_score": { "type": "number", "minimum": 0, "maximum": 1 },
+    "semantic_score": { "type": "number", "minimum": 0, "maximum": 1 },
+    "rules": { "type": "array", "items": { "type": "string" } }
+  }
+}

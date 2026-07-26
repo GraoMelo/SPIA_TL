@@ -1,0 +1,11 @@
+[package]
+name = "sepia-version"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Sépia: version stamping"
+
+[dependencies]
+serde = { workspace = true }

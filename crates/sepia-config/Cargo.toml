@@ -1,0 +1,19 @@
+[package]
+name = "sepia-config"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Sépia: configuration loading and management"
+
+[dependencies]
+sepia-domain = { path = "../sepia-domain" }
+sepia-error = { path = "../sepia-error" }
+sepia-fsutil = { path = "../sepia-fsutil" }
+sepia-workspace = { path = "../sepia-workspace" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_yaml = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }

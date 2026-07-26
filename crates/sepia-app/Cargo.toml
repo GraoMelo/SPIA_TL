@@ -1,0 +1,36 @@
+[package]
+name = "sepia-app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Sépia: application orchestrator"
+
+[dependencies]
+sepia-adapter = { path = "../sepia-adapter" }
+sepia-bundle = { path = "../sepia-bundle" }
+sepia-config = { path = "../sepia-config" }
+sepia-controller = { path = "../sepia-controller" }
+sepia-domain = { path = "../sepia-domain" }
+sepia-error = { path = "../sepia-error" }
+sepia-normalize = { path = "../sepia-normalize" }
+sepia-parser = { path = "../sepia-parser" }
+sepia-rules = { path = "../sepia-rules" }
+sepia-timeline = { path = "../sepia-timeline" }
+sepia-receipt = { path = "../sepia-receipt" }
+sepia-correlation = { path = "../sepia-correlation" }
+sepia-insight = { path = "../sepia-insight" }
+sepia-export = { path = "../sepia-export" }
+sepia-search = { path = "../sepia-search" }
+sepia-version = { path = "../sepia-version" }
+sepia-workspace = { path = "../sepia-workspace" }
+sepia-fsutil = { path = "../sepia-fsutil" }
+sepia-inventory = { path = "../sepia-inventory" }
+chrono = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }

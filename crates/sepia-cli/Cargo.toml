@@ -1,0 +1,29 @@
+[package]
+name = "sepia-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Sépia: CLI interface"
+
+[[bin]]
+name = "sepia"
+path = "src/main.rs"
+
+[dependencies]
+sepia-app = { path = "../sepia-app" }
+sepia-config = { path = "../sepia-config" }
+sepia-domain = { path = "../sepia-domain" }
+sepia-error = { path = "../sepia-error" }
+sepia-version = { path = "../sepia-version" }
+sepia-search = { path = "../sepia-search" }
+sepia-timeline = { path = "../sepia-timeline" }
+sepia-bundle = { path = "../sepia-bundle" }
+sepia-operation = { path = "../sepia-operation" }
+clap = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }

@@ -1,0 +1,86 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/sepia-version",
+    "crates/sepia-config",
+    "crates/sepia-domain",
+    "crates/sepia-error",
+    "crates/sepia-fsutil",
+    "crates/sepia-bundle",
+    "crates/sepia-trust",
+    "crates/sepia-workspace",
+    "crates/sepia-receipt",
+    "crates/sepia-controller",
+    "crates/sepia-inventory",
+    "crates/sepia-parser",
+    "crates/sepia-normalize",
+    "crates/sepia-timeline",
+    "crates/sepia-rules",
+    "crates/sepia-filter",
+    "crates/sepia-correlation",
+    "crates/sepia-insight",
+    "crates/sepia-export",
+    "crates/sepia-search",
+    "crates/sepia-adapter",
+    "crates/sepia-encoder",
+    "crates/sepia-yara",
+    "crates/sepia-operation",
+    "crates/sepia-app",
+    "crates/sepia-cli",
+    "crates/sepia-testkit",
+    "crates/sepia-ui",
+    "crates/sepia-gui",
+    "xtask",
+]
+
+exclude = []
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+authors = ["Sépia contributors"]
+license = "MIT"
+repository = "https://github.com/GraoMelo/sepia"
+
+[workspace.dependencies]
+# serde ecosystem
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+
+# error handling
+thiserror = "2"
+
+# async runtime
+tokio = { version = "1", features = ["full"] }
+
+# logging
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+
+# cli
+clap = { version = "4", features = ["derive"] }
+
+# crypto
+sha2 = "0.10"
+hex = "0.4"
+
+# compression
+zstd = "0.13"
+tar = "0.4"
+
+# time
+chrono = { version = "0.4", features = ["serde"] }
+fd-lock = "4"
+fs2 = "0.4"
+tempfile = "3"
+
+# ui -- behind feature gate
+slint = { version = "1", features = ["renderer-winit-software"] }
+
+# filesystem walker
+walkdir = "2"
+
+# uuid
+uuid = { version = "1", features = ["v4"] }

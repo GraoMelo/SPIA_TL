@@ -1,0 +1,14 @@
+[package]
+name = "sepia-ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Sépia: common UI components"
+
+[dependencies]
+sepia-domain = { path = "../sepia-domain" }
+sepia-error = { path = "../sepia-error" }
+serde = { workspace = true }
+tracing = { workspace = true }

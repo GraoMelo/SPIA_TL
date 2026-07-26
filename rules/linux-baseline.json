@@ -1,0 +1,12 @@
+{
+  "schema_version": "sepia-rules-v1-example",
+  "ruleset_id": "sepia.linux.baseline",
+  "ruleset_version": "1.0.0",
+  "rules": [
+    { "id": "linux.root_remote_login", "severity": "high", "reason_code": "ROOT_REMOTE_LOGIN", "all": [{ "field": "event_type", "equals": "authentication" }, { "field": "action", "equals": "login" }, { "field": "outcome", "equals": "success" }, { "field": "user", "equals": "root" }, { "field": "source_ip", "present": true }] },
+    { "id": "linux.download_to_tmp", "severity": "medium", "reason_code": "DOWNLOAD_TO_TEMP", "description": "Download command or action associated with /tmp." },
+    { "id": "linux.cron_persistence", "severity": "medium", "reason_code": "CRON_MODIFICATION", "description": "Cron path/process write or crontab command." },
+    { "id": "linux.cleanup_activity", "severity": "medium", "reason_code": "ANTI_FORENSIC_CLEANUP", "description": "History clear, shred, recursive removal or log clear." },
+    { "id": "linux.create_execute_delete", "severity": "high", "reason_code": "CREATE_EXECUTE_DELETE_SEQUENCE", "sequence": { "same_fields": ["host_id", "file_path"], "actions": ["create", "execute", "delete"], "within": "10m", "require_timestamp": true, "require_non_empty_file_path": true } }
+  ]
+}

@@ -1,0 +1,15 @@
+[package]
+name = "sepia-insight"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Sépia: insights and anomaly detection"
+
+[dependencies]
+sepia-domain = { path = "../sepia-domain" }
+sepia-correlation = { path = "../sepia-correlation" }
+chrono = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }

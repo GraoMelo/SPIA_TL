@@ -1,0 +1,50 @@
+# Build products and transient harnesses
+/target/
+/dist/
+/.tmp-e2e/
+/.tmp-jsoncheck/
+/*.exe
+/*.test
+*.out
+/coverage_cov
+/coverage.html
+/coverage
+/coverage2
+/\$covFile
+/adapter
+/app
+/operation
+/profile
+/app_cov
+/app.cover
+/appcov.out
+/appnext.out
+/nocover.out
+/one.out
+/opcov.out
+/operation_cov
+/operation.cover
+/sepia-cli.exe
+/sepia.exe
+
+# Editors and operating systems
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# Evidence and derived sensitive state: keep outside the repository.
+*.tar.zst
+*.tar.zst.sha256
+*.aff4
+*.E01
+*.e01
+/workspace/
+/workspaces/
+/evidence/
+/objects/
+/trust/
+
+# Do not add broad *.json or data-directory rules: schemas and synthetic
+# testdata are intentionally versioned.
