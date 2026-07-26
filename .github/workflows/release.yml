@@ -44,12 +44,12 @@ jobs:
           bin_ext=""
           [ "${{ matrix.os }}" = "windows-latest" ] && bin_ext=".exe"
           mkdir -p "artifacts/${archive_base}"
-          cp "target/${target}/release/${binname}${bin_ext}" "artifacts/${archive_base}/"
-          cargo run --quiet --release --target ${{ matrix.target }} -p xtask -- sample-bundle --out "artifacts/${archive_base}/sample.tar.zst"
+          cp "target/${target}/release/${binname}${bin_ext}" "artifacts/${archive_base}/sepia-${target}${bin_ext}"
+          cargo run --quiet --release --target ${{ matrix.target }} -p xtask -- sample-bundle --out "artifacts/${archive_base}/sepia-${target}-sample.tar.zst"
           if command -v sha256sum >/dev/null 2>&1; then
-            sha256sum artifacts/${archive_base}/* > "artifacts/${archive_base}/SHA256SUMS.txt"
+            sha256sum artifacts/${archive_base}/* > "artifacts/${archive_base}/sepia-${target}-SHA256SUMS.txt"
           else
-            shasum -a 256 artifacts/${archive_base}/* > "artifacts/${archive_base}/SHA256SUMS.txt"
+            shasum -a 256 artifacts/${archive_base}/* > "artifacts/${archive_base}/sepia-${target}-SHA256SUMS.txt"
           fi
       - uses: actions/upload-artifact@v4
         with:
@@ -71,10 +71,7 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           files: |
-            artifacts/**/sepia
-            artifacts/**/sepia.exe
-            artifacts/**/sample.tar.zst
-            artifacts/**/SHA256SUMS.txt
+            artifacts/**/sepia-*
           generate_release_notes: false
           body: |
             Sepia Rust 0.1.2.
