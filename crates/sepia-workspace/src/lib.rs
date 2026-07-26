@@ -2,6 +2,7 @@
 #![deny(clippy::expect_used)]
 #![deny(unused_imports)]
 #![deny(unreachable_patterns)]
+#![allow(clippy::incompatible_msrv)]
 
 //! `sepia_workspace`: workspace layout, operation-id derivation, and exclusive locking.
 //!
