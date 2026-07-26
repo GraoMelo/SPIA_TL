@@ -9,6 +9,9 @@ on:
 env:
   CARGO_TERM_COLOR: always
 
+permissions:
+  contents: write
+
 jobs:
   cli:
     name: Build Sepia (${{ matrix.os }})
@@ -72,4 +75,10 @@ jobs:
             artifacts/**/sepia.exe
             artifacts/**/sample.tar.zst
             artifacts/**/SHA256SUMS.txt
-          generate_release_notes: true
+          generate_release_notes: false
+          body: |
+            Sepia Rust 0.1.2.
+
+            Includes the Rust DFIR workspace, deterministic bundle validation,
+            analysis pipeline, CLI, Slint GUI, unit-test CI, E2E sample workflow,
+            and cross-platform release artifacts.
