@@ -7,7 +7,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::cc::{CcEntry, CcScan};
+use crate::cc::CcScan;
 use crate::lcov::CoverageReport;
 use crate::{CrapError, Result};
 
@@ -85,7 +85,8 @@ pub fn join(cc: &CcScan, cov: &CoverageReport) -> Vec<CrapRow> {
 }
 
 pub fn write_csv<P: AsRef<Path>>(rows: &[CrapRow], path: P) -> Result<()> {
-    let mut w = csv::Writer::from_path(path.as_ref())?;
+    let mut w = csv::Writer::from_path(path.as_ref())
+        .map_err(|e| CrapError::Report(format!("csv open: {e}")))?;
     w.write_record([
         "crate",
         "function",
@@ -96,7 +97,8 @@ pub fn write_csv<P: AsRef<Path>>(rows: &[CrapRow], path: P) -> Result<()> {
         "coverage_pct",
         "crap",
         "severity",
-    ])?;
+    ])
+    .map_err(|e| CrapError::Report(format!("csv write: {e}")))?;
     for r in rows {
         w.write_record([
             r.crate_name.as_str(),
@@ -108,18 +110,29 @@ pub fn write_csv<P: AsRef<Path>>(rows: &[CrapRow], path: P) -> Result<()> {
             &format!("{:.2}", r.coverage),
             &format!("{:.2}", r.crap),
             r.severity.as_str(),
-        ])?;
+        ])
+        .map_err(|e| CrapError::Report(format!("csv write: {e}")))?;
     }
-    w.flush()?;
+    w.flush()
+        .map_err(|e| CrapError::Report(format!("csv flush: {e}")))?;
     Ok(())
 }
 
 pub fn write_markdown<P: AsRef<Path>>(rows: &[CrapRow], path: P, max: f64) -> Result<()> {
     let mut f = fs::File::create(path.as_ref())?;
     let total = rows.len();
-    let critical = rows.iter().filter(|r| r.severity == Severity::Critical).count();
-    let attention = rows.iter().filter(|r| r.severity == Severity::Attention).count();
-    let acceptable = rows.iter().filter(|r| r.severity == Severity::Acceptable).count();
+    let critical = rows
+        .iter()
+        .filter(|r| r.severity == Severity::Critical)
+        .count();
+    let attention = rows
+        .iter()
+        .filter(|r| r.severity == Severity::Attention)
+        .count();
+    let acceptable = rows
+        .iter()
+        .filter(|r| r.severity == Severity::Acceptable)
+        .count();
 
     writeln!(f, "# CRAP Report")?;
     writeln!(f)?;
@@ -162,10 +175,7 @@ pub fn write_markdown<P: AsRef<Path>>(rows: &[CrapRow], path: P, max: f64) -> Re
         f,
         "| Crate | Function | File | Lines | CC | Coverage % | CRAP | Severity |"
     )?;
-    writeln!(
-        f,
-        "|---|---|---|---|---:|---:|---:|---|"
-    )?;
+    writeln!(f, "|---|---|---|---|---:|---:|---:|---|")?;
     for r in rows.iter().take(30) {
         let file_disp = short_path(&r.file);
         writeln!(
@@ -191,10 +201,7 @@ pub fn write_markdown<P: AsRef<Path>>(rows: &[CrapRow], path: P, max: f64) -> Re
             f,
             "| Crate | Function | File | Lines | CC | Coverage % | CRAP |"
         )?;
-        writeln!(
-            f,
-            "|---|---|---|---|---:|---:|---:|"
-        )?;
+        writeln!(f, "|---|---|---|---|---:|---:|---:|")?;
         for r in rows.iter().filter(|r| r.severity == Severity::Critical) {
             let file_disp = short_path(&r.file);
             writeln!(
@@ -232,7 +239,9 @@ fn short_path(p: &str) -> String {
 }
 
 pub fn count_critical(rows: &[CrapRow]) -> usize {
-    rows.iter().filter(|r| r.severity == Severity::Critical).count()
+    rows.iter()
+        .filter(|r| r.severity == Severity::Critical)
+        .count()
 }
 
 pub fn _silence_unused() -> Result<()> {

@@ -5,13 +5,17 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 
-use sepia_crap::cc::{scan_dir, scan_files, CcScan};
+use sepia_crap::Result;
+use sepia_crap::cc::{CcScan, scan_dir};
 use sepia_crap::lcov;
 use sepia_crap::report::{self, CrapRow};
-use sepia_crap::Result;
 
 #[derive(Debug, Parser)]
-#[command(name = "crap", about = "CRAP analysis for the Sepia workspace", version)]
+#[command(
+    name = "crap",
+    about = "CRAP analysis for the Sepia workspace",
+    version
+)]
 struct Cli {
     #[command(subcommand)]
     cmd: Cmd,
@@ -137,9 +141,8 @@ fn run_report(
 }
 
 fn write_json(scan: &CcScan, out: &std::path::Path) -> Result<()> {
-    let json = serde_json::to_string_pretty(scan).map_err(|e| {
-        sepia_crap::CrapError::Report(format!("json serialize: {e}"))
-    })?;
+    let json = serde_json::to_string_pretty(scan)
+        .map_err(|e| sepia_crap::CrapError::Report(format!("json serialize: {e}")))?;
     if let Some(parent) = out.parent() {
         std::fs::create_dir_all(parent)?;
     }
@@ -163,9 +166,4 @@ fn main() -> ExitCode {
             ExitCode::from(2)
         }
     }
-}
-
-#[allow(dead_code)]
-fn _keep_files_used(scan: &[CcEntry], _: &[PathBuf]) {
-    let _ = scan_files;
 }

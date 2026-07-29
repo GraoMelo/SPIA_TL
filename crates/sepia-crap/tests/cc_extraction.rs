@@ -44,11 +44,17 @@ fn counts_if_for_match_and_try() {
     "#;
     let p = write_fixture(dir.path(), "crates/demo/src/lib.rs", body);
     let entries = scan_paths(vec![p]);
-    let complex = entries.iter().find(|e| e.function.contains("complex")).unwrap();
+    let complex = entries
+        .iter()
+        .find(|e| e.function.contains("complex"))
+        .unwrap();
     // Decisions: 2 ifs + 1 && + 1 for + 2 extra match arms = 6 (+1 baseline) = 7
     assert_eq!(complex.cc, 7);
 
-    let try_chain = entries.iter().find(|e| e.function.contains("try_chain")).unwrap();
+    let try_chain = entries
+        .iter()
+        .find(|e| e.function.contains("try_chain"))
+        .unwrap();
     // 2 `?` + 1 baseline = 3
     assert_eq!(try_chain.cc, 3);
 }
@@ -71,7 +77,10 @@ fn counts_closures_and_loops() {
     "#;
     let p = write_fixture(dir.path(), "crates/demo/src/lib.rs", body);
     let entries = scan_paths(vec![p]);
-    let fn0 = entries.iter().find(|e| e.function.contains("fn loops")).unwrap();
+    let fn0 = entries
+        .iter()
+        .find(|e| e.function.contains("fn loops"))
+        .unwrap();
     // while + if + loop + if (in loop body) + closure(if) = 5 + baseline = 6
     assert!(fn0.cc >= 6, "expected >=6 got {}", fn0.cc);
 }
@@ -89,9 +98,12 @@ fn impl_methods_are_recorded() {
     let p = write_fixture(dir.path(), "crates/demo/src/lib.rs", body);
     let entries = scan_paths(vec![p]);
     assert!(entries.iter().any(|e| e.function.contains("new")));
-    let maybe = entries.iter().find(|e| e.function.contains("maybe")).unwrap();
-    // 1 if + 1 else-branch = 2 + baseline = 3
-    assert_eq!(maybe.cc, 3);
+    let maybe = entries
+        .iter()
+        .find(|e| e.function.contains("maybe"))
+        .unwrap();
+    // 1 if + baseline = 2 (McCabe counts a single decision for if/else)
+    assert_eq!(maybe.cc, 2);
 }
 
 #[test]
@@ -106,7 +118,10 @@ fn trait_default_body_is_counted() {
     "#;
     let p = write_fixture(dir.path(), "crates/demo/src/lib.rs", body);
     let entries = scan_paths(vec![p]);
-    let t = entries.iter().find(|e| e.function.contains("fn x")).unwrap();
+    let t = entries
+        .iter()
+        .find(|e| e.function.contains("fn x"))
+        .unwrap();
     assert_eq!(t.cc, 2);
 }
 
@@ -116,7 +131,11 @@ fn scan_dir_finds_crate_name_from_path() {
     let body = "pub fn x() {}\n";
     write_fixture(dir.path(), "crates/sepia-demo/src/lib.rs", body);
     let scan = scan_dir(dir.path()).unwrap();
-    let x = scan.entries.iter().find(|e| e.function.contains("fn x")).unwrap();
+    let x = scan
+        .entries
+        .iter()
+        .find(|e| e.function.contains("fn x"))
+        .unwrap();
     assert_eq!(x.crate_name, "sepia-demo");
 }
 
@@ -134,11 +153,18 @@ fn target_directory_is_ignored() {
         "pub fn should_ignore() { if true {} else {} }\n",
     );
     let scan = scan_dir(dir.path()).unwrap();
+    let ok_str = ok.to_string_lossy().replace('\\', "/");
+    let ignored_str = ignored.to_string_lossy().replace('\\', "/");
     let names: Vec<_> = scan
         .entries
         .iter()
-        .map(|e| e.file.clone())
+        .map(|e| e.file.replace('\\', "/"))
         .collect();
-    assert!(names.iter().any(|f| f == &ok.display().to_string()));
-    assert!(!names.iter().any(|f| f == &ignored.display().to_string()));
+    assert!(
+        names.iter().any(|f| f == &ok_str),
+        "expected {:?} in {:?}",
+        ok_str,
+        names
+    );
+    assert!(!names.iter().any(|f| f == &ignored_str));
 }

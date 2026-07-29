@@ -1,4 +1,4 @@
-use sepia_crap::lcov::{parse_str, FileCoverage};
+use sepia_crap::lcov::{FileCoverage, parse_str};
 
 #[test]
 fn parses_minimal_lcov() {

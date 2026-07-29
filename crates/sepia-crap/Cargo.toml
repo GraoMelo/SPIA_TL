@@ -18,6 +18,7 @@ path = "src/lib.rs"
 
 [dependencies]
 syn = { version = "2", features = ["full", "parsing", "visit", "extra-traits"] }
+proc-macro2 = { version = "1", features = ["span-locations"] }
 walkdir = "2"
 clap = { workspace = true }
 serde = { workspace = true }

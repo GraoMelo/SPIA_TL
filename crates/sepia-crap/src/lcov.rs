@@ -73,10 +73,7 @@ pub fn parse_str(content: &str) -> Result<CoverageReport> {
                     .next()
                     .and_then(|x| x.parse().ok())
                     .ok_or_else(|| CrapError::Coverage(format!("bad DA: {rest}")))?;
-                let count: usize = parts
-                    .next()
-                    .and_then(|x| x.parse().ok())
-                    .unwrap_or(0);
+                let count: usize = parts.next().and_then(|x| x.parse().ok()).unwrap_or(0);
                 c.total_lines += 1;
                 if count > 0 {
                     match c.executed_lines.binary_search(&line_no) {
@@ -107,9 +104,7 @@ fn normalize(p: &str) -> String {
 impl CoverageReport {
     pub fn lookup(&self, path: &str) -> Option<&FileCoverage> {
         let norm = normalize(path);
-        self.files
-            .get(&norm)
-            .or_else(|| self.files.get(path))
+        self.files.get(&norm).or_else(|| self.files.get(path))
     }
 
     pub fn lookup_relaxed(&self, path: &str) -> Option<&FileCoverage> {

@@ -19,7 +19,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use syn::{visit::Visit, File, ItemFn, ImplItemFn, TraitItemFn};
+use syn::{File, ImplItemFn, ItemFn, TraitItemFn, visit::Visit};
 
 use crate::{CrapError, Result};
 
@@ -44,58 +44,10 @@ struct DecisionCounter {
     cc: u32,
 }
 
-impl<'ast> Visit<'ast> for DecisionCounter {
-    fn visit_item_fn(&mut self, _: &'ast ItemFn) {}
-    fn visit_impl_item_fn(&mut self, _: &'ast ImplItemFn) {}
-    fn visit_trait_item_fn(&mut self, _: &'ast TraitItemFn) {}
-
-    fn visit_expr_if(&mut self, i: &'ast syn::ExprIf) {
-        self.cc += 1;
-        visit_if(self, i);
+impl DecisionCounter {
+    fn new() -> Self {
+        Self { cc: 1 }
     }
-    fn visit_expr_if_let(&mut self, i: &'ast syn::ExprIfLet) {
-        self.cc += 1;
-        visit_if_let(self, i);
-    }
-    fn visit_expr_match(&mut self, m: &'ast syn::ExprMatch) {
-        if m.arms.len() > 1 {
-            self.cc += (m.arms.len() - 1) as u32;
-        }
-        syn::visit::visit_expr_match(self, m);
-    }
-    fn visit_expr_for_loop(&mut self, f: &'ast syn::ExprForLoop) {
-        self.cc += 1;
-        syn::visit::visit_expr_for_loop(self, f);
-    }
-    fn visit_expr_while(&mut self, w: &'ast syn::ExprWhile) {
-        self.cc += 1;
-        syn::visit::visit_expr_while(self, w);
-    }
-    fn visit_expr_loop(&mut self, l: &'ast syn::ExprLoop) {
-        self.cc += 1;
-        syn::visit::visit_expr_loop(self, l);
-    }
-    fn visit_expr_try(&mut self, t: &'ast syn::ExprTry) {
-        self.cc += 1;
-        syn::visit::visit_expr_try(self, t);
-    }
-    fn visit_expr_binary(&mut self, b: &'ast syn::ExprBinary) {
-        if matches!(b.op, syn::BinOp::And(_) | syn::BinOp::Or(_)) {
-            self.cc += 1;
-        }
-        syn::visit::visit_expr_binary(self, b);
-    }
-    fn visit_expr_closure(&mut self, c: &'ast syn::ExprClosure) {
-        self.cc += 1;
-        syn::visit::visit_expr_closure(self, c);
-    }
-}
-
-fn visit_if<'a, V: Visit<'a>>(v: &mut V, i: &syn::ExprIf) {
-    syn::visit::visit_expr_if(v, i);
-}
-fn visit_if_let<'a, V: Visit<'a>>(v: &mut V, i: &syn::ExprIfLet) {
-    syn::visit::visit_expr_if_let(v, i);
 }
 
 struct FunctionCollector<'a> {
@@ -126,41 +78,180 @@ impl<'a> FunctionCollector<'a> {
     }
 }
 
+impl DecisionCounter {
+    fn count_block(&mut self, block: &syn::Block) {
+        for stmt in &block.stmts {
+            self.count_stmt(stmt);
+        }
+    }
+
+    fn count_stmt(&mut self, stmt: &syn::Stmt) {
+        match stmt {
+            syn::Stmt::Expr(expr, _) => self.count_expr(expr),
+            syn::Stmt::Local(local) => {
+                if let Some(init) = &local.init {
+                    self.count_expr(&init.expr);
+                }
+            }
+            syn::Stmt::Item(_) | syn::Stmt::Macro(_) => {}
+        }
+    }
+
+    fn count_expr(&mut self, expr: &syn::Expr) {
+        match expr {
+            syn::Expr::If(e) => {
+                self.cc += 1;
+                if let Some((_, else_branch)) = &e.else_branch {
+                    if let syn::Expr::If(ei) = &**else_branch {
+                        self.cc += 1;
+                        self.count_expr(&syn::Expr::If(ei.clone()));
+                    }
+                }
+                self.count_expr(&e.cond);
+                self.count_block(&e.then_branch);
+                if let Some((_, e)) = &e.else_branch {
+                    self.count_expr(e);
+                }
+            }
+            syn::Expr::Match(e) => {
+                if e.arms.len() > 1 {
+                    self.cc += (e.arms.len() - 1) as u32;
+                }
+                self.count_expr(&e.expr);
+                for arm in &e.arms {
+                    if let Some((_, guard)) = &arm.guard {
+                        self.count_expr(guard);
+                    }
+                    self.count_expr(&arm.body);
+                }
+            }
+            syn::Expr::ForLoop(e) => {
+                self.cc += 1;
+                self.count_expr(&e.expr);
+                self.count_block(&e.body);
+            }
+            syn::Expr::While(e) => {
+                self.cc += 1;
+                self.count_expr(&e.cond);
+                self.count_block(&e.body);
+            }
+            syn::Expr::Loop(e) => {
+                self.cc += 1;
+                self.count_block(&e.body);
+            }
+            syn::Expr::Try(e) => {
+                self.cc += 1;
+                self.count_expr(&e.expr);
+            }
+            syn::Expr::Binary(e) => {
+                if matches!(e.op, syn::BinOp::And(_) | syn::BinOp::Or(_)) {
+                    self.cc += 1;
+                }
+                self.count_expr(&e.left);
+                self.count_expr(&e.right);
+            }
+            syn::Expr::Closure(e) => {
+                self.cc += 1;
+                // Do NOT descend into closure body — those decisions belong
+                // to their own (anonymous) function entry.
+                let _ = e;
+            }
+            syn::Expr::Block(e) => self.count_block(&e.block),
+            syn::Expr::Unary(e) => self.count_expr(&e.expr),
+            syn::Expr::Paren(e) => self.count_expr(&e.expr),
+            syn::Expr::Call(e) => {
+                self.count_expr(&e.func);
+                for arg in &e.args {
+                    self.count_expr(arg);
+                }
+            }
+            syn::Expr::MethodCall(e) => {
+                self.count_expr(&e.receiver);
+                for arg in &e.args {
+                    self.count_expr(arg);
+                }
+            }
+            syn::Expr::Tuple(e) => {
+                for el in &e.elems {
+                    self.count_expr(el);
+                }
+            }
+            syn::Expr::Array(e) => {
+                for el in &e.elems {
+                    self.count_expr(el);
+                }
+            }
+            syn::Expr::Assign(e) => {
+                self.count_expr(&e.left);
+                self.count_expr(&e.right);
+            }
+            syn::Expr::Field(e) => self.count_expr(&e.base),
+            syn::Expr::Index(e) => {
+                self.count_expr(&e.expr);
+                self.count_expr(&e.index);
+            }
+            syn::Expr::Reference(e) => self.count_expr(&e.expr),
+            syn::Expr::Return(e) => {
+                if let Some(expr) = e.expr.as_deref() {
+                    self.count_expr(expr);
+                }
+            }
+            syn::Expr::Let(e) => self.count_expr(&e.expr),
+            syn::Expr::Await(e) => self.count_expr(&e.base),
+            syn::Expr::Async(e) => self.count_block(&e.block),
+            syn::Expr::Yield(e) => {
+                if let Some(expr) = e.expr.as_deref() {
+                    self.count_expr(expr);
+                }
+            }
+            syn::Expr::Break(e) => {
+                if let Some(expr) = e.expr.as_deref() {
+                    self.count_expr(expr);
+                }
+            }
+            syn::Expr::Continue(_) => {}
+            _ => {}
+        }
+    }
+}
+
 impl<'ast> Visit<'ast> for FunctionCollector<'ast> {
     fn visit_item_fn(&mut self, i: &'ast ItemFn) {
         let name = item_fn_name(&i.sig);
-        let start = i.sig.fn_token.span.start().line;
+        let start = line_of(&i.sig.fn_token.span.start());
         let end = close_brace_line(&i.block);
-        let mut counter = DecisionCounter::default();
-        counter.visit_block(&i.block);
+        let mut counter = DecisionCounter::new();
+        counter.count_block(&i.block);
         self.record(name, start, end, counter);
         syn::visit::visit_item_fn(self, i);
     }
     fn visit_impl_item_fn(&mut self, i: &'ast ImplItemFn) {
         let name = item_fn_name(&i.sig);
-        let start = i.sig.fn_token.span.start().line;
+        let start = line_of(&i.sig.fn_token.span.start());
         let end = close_brace_line(&i.block);
-        let mut counter = DecisionCounter::default();
-        counter.visit_block(&i.block);
+        let mut counter = DecisionCounter::new();
+        counter.count_block(&i.block);
         self.record(name, start, end, counter);
         syn::visit::visit_impl_item_fn(self, i);
     }
     fn visit_trait_item_fn(&mut self, i: &'ast TraitItemFn) {
         let name = item_fn_name(&i.sig);
-        let start = i.sig.fn_token.span.start().line;
+        let start = line_of(&i.sig.fn_token.span.start());
         let end = match &i.default {
             Some(b) => close_brace_line(b),
-            None => i.sig.fn_token.span.end().line,
+            None => line_of(&i.sig.fn_token.span.end()),
         };
-        let mut counter = DecisionCounter::default();
+        let mut counter = DecisionCounter::new();
         if let Some(b) = &i.default {
-            counter.visit_block(b);
-        } else {
-            counter.cc = counter.cc.max(1);
+            counter.count_block(b);
         }
         self.record(name, start, end, counter);
         syn::visit::visit_trait_item_fn(self, i);
     }
+}
+
+fn line_of(lc: &proc_macro2::LineColumn) -> usize {
+    lc.line
 }
 
 fn item_fn_name(sig: &syn::Signature) -> String {
@@ -185,33 +276,29 @@ fn item_fn_name(sig: &syn::Signature) -> String {
 }
 
 fn close_brace_line(block: &syn::Block) -> usize {
-    block
-        .brace_token
-        .span
-        .close()
-        .end()
-        .line
+    let span = block.brace_token.span.close();
+    line_of(&span.end())
 }
 
 fn crate_name_from_path(path: &Path) -> Option<String> {
-    let comp = path.components().find_map(|c| match c {
-        std::path::Component::Normal(s) => Some(s.to_string_lossy().to_string()),
-        _ => None,
-    })?;
-    if comp == "crates" {
-        let next = path
-            .components()
-            .skip_while(|c| match c {
-                std::path::Component::Normal(s) => s.to_string_lossy() != "crates",
-                _ => true,
-            })
-            .nth(2)?;
-        return Some(next.to_string_lossy().to_string());
+    let mut parts: Vec<String> = path
+        .components()
+        .filter_map(|c| match c {
+            std::path::Component::Normal(s) => Some(s.to_string_lossy().into_owned()),
+            _ => None,
+        })
+        .collect();
+    if let Some(idx) = parts.iter().position(|p| p == "crates") {
+        if let Some(name) = parts.get(idx + 1) {
+            return Some(name.clone());
+        }
     }
-    if comp == "xtask" || comp == "src" {
+    if parts.last().map(|s| s.as_str()) == Some("xtask".into())
+        || parts.iter().any(|p| p == "xtask")
+    {
         return Some("xtask".to_string());
     }
-    Some(comp)
+    parts.pop()
 }
 
 fn is_target(path: &Path) -> bool {
@@ -238,7 +325,7 @@ pub fn scan_dir<P: AsRef<Path>>(root: P) -> Result<CcScan> {
     let root = root.as_ref();
     let files: Vec<PathBuf> = walkdir::WalkDir::new(root)
         .into_iter()
-        .filter_map(Result::ok)
+        .filter_map(|e| e.ok())
         .filter(|e| e.file_type().is_file())
         .map(|e| e.into_path())
         .filter(|p| p.extension().map(|x| x == "rs").unwrap_or(false))
@@ -247,8 +334,11 @@ pub fn scan_dir<P: AsRef<Path>>(root: P) -> Result<CcScan> {
 
     let mut entries: Vec<CcEntry> = Vec::with_capacity(files.len());
     for p in files {
-        let crate_name = crate_name_from_path(&p)
-            .unwrap_or_else(|| p.parent().map(|x| x.display().to_string()).unwrap_or_default());
+        let crate_name = crate_name_from_path(&p).unwrap_or_else(|| {
+            p.parent()
+                .map(|x| x.display().to_string())
+                .unwrap_or_default()
+        });
         match parse_file(&crate_name, &p) {
             Ok(mut e) => entries.append(&mut e),
             Err(e) => eprintln!("warn: {e}"),
@@ -265,8 +355,7 @@ pub fn scan_files<P: AsRef<Path>>(files: &[P]) -> Result<CcScan> {
     let mut entries = Vec::new();
     for f in files {
         let path = f.as_ref();
-        let crate_name = crate_name_from_path(path)
-            .unwrap_or_else(|| path.display().to_string());
+        let crate_name = crate_name_from_path(path).unwrap_or_else(|| path.display().to_string());
         let mut e = parse_file(&crate_name, path)?;
         entries.append(&mut e);
     }

@@ -1,4 +1,4 @@
-use sepia_crap::report::{crap_score, Severity};
+use sepia_crap::report::{Severity, crap_score};
 
 #[test]
 fn crap_formula_full_coverage_equals_cc() {

@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use sepia_crap::cc::{scan_files, CcEntry};
+use sepia_crap::cc::{CcEntry, scan_files};
 
 pub fn write_fixture(dir: &Path, name: &str, body: &str) -> PathBuf {
     let p = dir.join(name);
