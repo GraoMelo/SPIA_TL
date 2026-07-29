@@ -30,6 +30,7 @@ members = [
     "crates/sepia-testkit",
     "crates/sepia-ui",
     "crates/sepia-gui",
+    "crates/sepia-crap",
     "xtask",
 ]
 

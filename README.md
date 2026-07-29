@@ -38,6 +38,41 @@ The Rust toolchain needs native build tools because `zstd` is linked into the
 binary. On Windows GNU, install MinGW's `dlltool.exe`; on Windows MSVC, install
 the Visual C++ Build Tools and use the MSVC Rust toolchain.
 
+## Code Health — CRAP analysis
+
+The `sepia-crap` crate implements the
+[CRAP (Change Risk Anti-Patterns)](https://www.slideshare.net/leep3/crap-metric)
+score, which combines cyclomatic complexity (CC) with test coverage:
+
+```
+CRAP = CC² × (1 − coverage/100)³ + CC
+```
+
+| CRAP    | Status     | Action                              |
+|---------|------------|------------------------------------|
+| < 30    | Acceptable | None                               |
+| 30–60   | Attention  | Monitor, consider improvements     |
+| > 60    | Critical   | Refactor or add test coverage      |
+
+The CI workflow `Rust CI` runs the `CRAP analysis` job on every push and
+pull-request.  It fails the build when a function enters the *critical*
+bucket.
+
+Run it locally after a coverage build:
+
+```bash
+cargo llvm-cov --workspace --lcov --output-path coverage.lcov --no-report
+cargo run -p sepia-crap -- ci \
+    --src crates/ \
+    --cov coverage.lcov \
+    --md reports/crap/report.md \
+    --csv reports/crap/data.csv \
+    --fail-on-critical --max 60
+```
+
+The most recent Markdown report is `reports/crap/report.md`; raw data lives in
+`reports/crap/data.csv`.  Both are uploaded as the `crap-report` CI artifact.
+
 `xtask e2e` writes a synthetic `.tar.zst` bundle if none is provided, runs the
 full analyze pipeline against it, and checks that the workspace contains events,
 episodes, and exports.

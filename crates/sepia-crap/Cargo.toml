@@ -1,0 +1,29 @@
+[package]
+name = "sepia-crap"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "CRAP (Change Risk Anti-Patterns) analysis for the Sepia Rust workspace"
+
+[[bin]]
+name = "crap"
+path = "src/main.rs"
+
+[lib]
+name = "sepia_crap"
+path = "src/lib.rs"
+
+[dependencies]
+syn = { version = "2", features = ["full", "parsing", "visit", "extra-traits"] }
+walkdir = "2"
+clap = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+csv = "1"
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

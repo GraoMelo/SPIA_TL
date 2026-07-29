@@ -80,3 +80,25 @@ jobs:
       - run: cargo build -p xtask -p sepia-cli
       - run: cargo run -p xtask -- sample-bundle --out /tmp/sepia-sample.tar.zst
       - run: cargo run -p xtask -- e2e --bundle /tmp/sepia-sample.tar.zst --workspace /tmp/sepia-ws
+
+  crap:
+    name: CRAP analysis
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools
+      - uses: taiki-e/install-action@cargo-llvm-cov
+      - run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev libxkbcommon-dev libwayland-dev
+      - name: Build workspace under coverage
+        run: cargo llvm-cov --workspace --no-report
+      - name: Generate LCOV coverage profile
+        run: cargo llvm-cov --workspace --lcov --output-path coverage.lcov --no-report
+      - name: Run CRAP analysis (scan + report + fail on critical)
+        run: cargo run -p sepia-crap -- ci --src crates/ --cov coverage.lcov --md reports/crap/report.md --csv reports/crap/data.csv --fail-on-critical --max 60
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: crap-report
+          path: reports/crap/

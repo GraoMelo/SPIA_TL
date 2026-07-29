@@ -10,6 +10,7 @@
 /coverage.html
 /coverage
 /coverage2
+/coverage.lcov
 /\$covFile
 /adapter
 /app
@@ -48,3 +49,7 @@ Thumbs.db
 
 # Do not add broad *.json or data-directory rules: schemas and synthetic
 # testdata are intentionally versioned.
+
+# Generated reports (kept under CI artifacts, not in git):
+/reports/
+!/reports/.gitkeep
