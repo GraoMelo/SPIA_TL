@@ -18,7 +18,7 @@ try {
     $covFile = "coverage_cov"
     $htmlFile = "coverage.html"
 
-    go test -count=1 -coverprofile=$covFile -covermode=atomic ./...
+    go test -count=1 "-coverprofile=$covFile" -covermode=atomic ./cmd/... ./internal/...
     if ($LASTEXITCODE -ne 0) { exit 1 }
 
     Write-Host ""

@@ -135,15 +135,15 @@ func Validate(ctx context.Context, archivePath, expectedHash, sidecar, trustDir 
 	})
 }
 
-func Analyze(ctx context.Context, options AnalyzeOptions) (result AnalyzeResult, resultErr error) {
+func setupWorkspace(ctx context.Context, options *AnalyzeOptions) (bundle.Result, config.Config, string, string, workspace.Metadata, workspace.Layout, error) {
 	if options.WorkspaceRoot == "" {
-		return result, errors.New("workspace path is required")
+		return bundle.Result{}, config.Config{}, "", "", workspace.Metadata{}, workspace.Layout{}, errors.New("workspace path is required")
 	}
 	if _, existing, err := openWorkspace(options.WorkspaceRoot); err == nil && existing.Resume != nil {
-		applyStoredOptions(&options, existing)
+		applyStoredOptions(options, existing)
 	}
 	if options.BundlePath == "" {
-		return result, errors.New("bundle path is required and no stored resume configuration exists")
+		return bundle.Result{}, config.Config{}, "", "", workspace.Metadata{}, workspace.Layout{}, errors.New("bundle path is required and no stored resume configuration exists")
 	}
 	cfg := options.Config
 	if cfg.MaxBundleEntries == 0 {
@@ -152,39 +152,36 @@ func Analyze(ctx context.Context, options AnalyzeOptions) (result AnalyzeResult,
 	emitProgress(options.Progress, Progress{Stage: domain.JobPreflight, Message: "validating bundle path and external hash"})
 	validation, err := validateBundle(ctx, options.BundlePath, options.ExpectedSHA256, options.SidecarPath, options.TrustDir, cfg)
 	if err != nil {
-		return result, err
+		return bundle.Result{}, config.Config{}, "", "", workspace.Metadata{}, workspace.Layout{}, err
 	}
-	result.Validation = validation
 	operationID := "SEP-OP-" + validation.SHA256[:16]
 	jobID := "SEP-JOB-" + validation.SHA256[:16]
 	metadata := workspace.Metadata{
 		OperationID: operationID, JobID: jobID, CreatedAtUTC: time.Now().UTC(), SepiaVersion: version.Version,
 		BundlePath: options.BundlePath, BundleSHA256: validation.SHA256,
-		Resume: storedOptions(options, cfg),
+		Resume: storedOptions(*options, cfg),
 	}
 	layout, err := createWorkspace(options.WorkspaceRoot, metadata)
 	if err != nil {
-		return result, err
+		return bundle.Result{}, config.Config{}, "", "", workspace.Metadata{}, workspace.Layout{}, err
 	}
-	result.Workspace = layout.Root
 	_, metadata, err = openWorkspace(layout.Root)
 	if err != nil {
-		return result, err
+		return bundle.Result{}, config.Config{}, "", "", workspace.Metadata{}, workspace.Layout{}, err
 	}
 	for _, dir := range []string{"bundles", "hosts", "global", "models", "adapters", "exports", "logs", "quarantine", "temp", "objects", filepath.Join("state", "stages")} {
 		if err := makeDirectory(filepath.Join(layout.Root, dir), 0o700); err != nil {
-			return result, err
+			return bundle.Result{}, config.Config{}, "", "", workspace.Metadata{}, workspace.Layout{}, err
 		}
 	}
+	return validation, cfg, operationID, jobID, metadata, layout, nil
+}
+
+func setupController(ctx context.Context, layout workspace.Layout, options AnalyzeOptions, result *AnalyzeResult) (*controller.Controller, func(error) (AnalyzeResult, error), func(string, int) error, func(domain.JobState, string) error, error) {
 	ctrl, err := openController(layout, 24*time.Hour)
 	if err != nil {
-		return result, err
+		return nil, nil, nil, nil, err
 	}
-	defer func() {
-		if err := closeController(ctrl); resultErr == nil && err != nil {
-			resultErr = err
-		}
-	}()
 	fail := func(stageErr error) (AnalyzeResult, error) {
 		if errors.Is(stageErr, context.Canceled) {
 			ctrl.RequestCancel()
@@ -194,15 +191,7 @@ func Analyze(ctx context.Context, options AnalyzeOptions) (result AnalyzeResult,
 		} else {
 			_ = ctrl.Transition(domain.JobFailedRecoverable, stageErr.Error())
 		}
-		return result, stageErr
-	}
-	if ctrl.State() == domain.JobComplete {
-		return loadCompletedResult(layout, validation, result)
-	}
-	if ctrl.State() == domain.JobPaused || ctrl.State() == domain.JobCancelledSafe || ctrl.State() == domain.JobFailedRecoverable {
-		if err := continueController(ctrl, "automatic resume from durable state"); err != nil {
-			return result, err
-		}
+		return *result, stageErr
 	}
 	check := func(point string, current int) error {
 		if err := ctx.Err(); err != nil {
@@ -218,6 +207,34 @@ func Analyze(ctx context.Context, options AnalyzeOptions) (result AnalyzeResult,
 			return err
 		}
 		return advanceController(ctrl, stage, reason)
+	}
+	return ctrl, fail, check, advance, nil
+}
+
+func Analyze(ctx context.Context, options AnalyzeOptions) (result AnalyzeResult, resultErr error) {
+	validation, cfg, operationID, jobID, metadata, layout, err := setupWorkspace(ctx, &options)
+	if err != nil {
+		return result, err
+	}
+	result.Validation = validation
+	result.Workspace = layout.Root
+
+	ctrl, fail, check, advance, err := setupController(ctx, layout, options, &result)
+	if err != nil {
+		return result, err
+	}
+	defer func() {
+		if err := closeController(ctrl); resultErr == nil && err != nil {
+			resultErr = err
+		}
+	}()
+	if ctrl.State() == domain.JobComplete {
+		return loadCompletedResult(layout, validation, result)
+	}
+	if ctrl.State() == domain.JobPaused || ctrl.State() == domain.JobCancelledSafe || ctrl.State() == domain.JobFailedRecoverable {
+		if err := continueController(ctrl, "automatic resume from durable state"); err != nil {
+			return result, err
+		}
 	}
 	if err := advance(domain.JobPreflight, "preflight complete"); err != nil {
 		return fail(err)
@@ -256,12 +273,211 @@ func Analyze(ctx context.Context, options AnalyzeOptions) (result AnalyzeResult,
 		return fail(err)
 	}
 
-	if err := advance(domain.JobParsing, "parsing selected artifacts"); err != nil {
+	events, selected, objects, eventsMarker, err := runParseAndNormalize(ctx, options, layout, cfg, metadata, hostID, operationID, validation, inventoryMarker.OutputHash, &result, check, advance)
+	if err != nil {
 		return fail(err)
 	}
-	eventsInput := workspace.StableID("events", inventoryMarker.OutputHash)
+	result.Events = len(events)
+
+	if err := advance(domain.JobFiltering, "applying deterministic rules"); err != nil {
+		return fail(err)
+	}
+	decisionsInput := workspace.StableID("decisions", eventsMarker.OutputHash)
+	var decisions []domain.FilterDecision
+	decisionsMarker, markerErr := readStage(layout, "decisions", decisionsInput)
+	if markerErr == nil {
+		decisions, err = loadMarkedRecords[domain.FilterDecision](layout, decisionsMarker)
+	} else if errors.Is(markerErr, os.ErrNotExist) {
+		decisions, err = evaluateRules(ctx, events)
+		if err == nil {
+			decisions, decisionsMarker, err = ensureRecords(layout, cfg, metadata, hostID, "decisions", decisionsInput, decisions, nil)
+		}
+	} else {
+		err = markerErr
+	}
+	if err != nil {
+		return fail(err)
+	}
+	result.Decisions = len(decisions)
+	if err := runYARA(ctx, options, layout, cfg, metadata, hostID, jobID, operationID, inventoryMarker.OutputHash, selected, objects, &result); err != nil {
+		return fail(err)
+	}
+	if err := runEncoder(ctx, options, layout, cfg, metadata, hostID, jobID, operationID, events, decisions, decisionsMarker, &result, advance); err != nil {
+		return fail(err)
+	}
+
+	if err := runEpisodesInsightsExport(ctx, options, layout, cfg, metadata, hostID, validation, events, decisions, eventsMarker, decisionsMarker, &result, advance); err != nil {
+		return fail(err)
+	}
+	return result, nil
+}
+
+func runEncoder(ctx context.Context, options AnalyzeOptions, layout workspace.Layout, cfg config.Config, metadata workspace.Metadata, hostID, jobID, operationID string, events []domain.EventRecord, decisions []domain.FilterDecision, decisionsMarker receipt.StageMarker, result *AnalyzeResult, advance func(domain.JobState, string) error) error {
+	transitionReason := "optional encoder not configured; deterministic fallback retained"
+	if options.EncoderExecutable != "" {
+		transitionReason = "running selected events through optional encoder"
+	}
+	if err := advance(domain.JobEncoding, transitionReason); err != nil {
+		return err
+	}
+	if options.EncoderExecutable == "" {
+		return nil
+	}
+	if options.EncoderModelPath == "" || options.EncoderModelID == "" || options.EncoderModelSHA256 == "" {
+		return errors.New("enabled encoder requires model path, model ID and model SHA-256")
+	}
+	actualModelHash, err := hashFile(options.EncoderModelPath)
+	if err != nil {
+		return fmt.Errorf("verify encoder model: %w", err)
+	}
+	if !strings.EqualFold(actualModelHash, options.EncoderModelSHA256) {
+		return fmt.Errorf("encoder model SHA-256 mismatch: got %s", actualModelHash)
+	}
+	runner, err := newAdapter(adapter.Config{Executable: options.EncoderExecutable, ExpectedSHA256: options.EncoderSHA256, Args: []string{"--model", options.EncoderModelPath}, Timeout: cfg.AdapterTimeout})
+	if err != nil {
+		return err
+	}
+	gateway, err := encoder.New(encoder.Config{Runner: runner, ModelID: options.EncoderModelID, ModelSHA256: strings.ToLower(options.EncoderModelSHA256), BatchSize: cfg.EncoderBatchSize, MaxRetries: 1, BreakerFailures: 2, BreakerCooldown: time.Minute, JobID: jobID, OperationID: operationID, SepiaVersion: version.Version})
+	if err != nil {
+		return err
+	}
+	selectedIDs := make(map[string]bool, len(decisions))
+	for _, decision := range decisions {
+		selectedIDs[decision.EventID] = decision.Selected
+	}
+	var candidates []domain.EventRecord
+	for _, event := range events {
+		if selectedIDs[event.EventID] {
+			candidates = append(candidates, event)
+		}
+	}
+	encoderResult, enrichErr := enrichEvents(gateway, ctx, candidates)
+	if enrichErr != nil {
+		result.Warnings = append(result.Warnings, "Encoder enrichment incomplete: "+enrichErr.Error())
+	} else {
+		result.Enrichments = len(encoderResult.Enrichments)
+		if _, _, err := ensureRecords(layout, cfg, metadata, hostID, "enrichments", workspace.StableID("enrichments", decisionsMarker.OutputHash, options.EncoderModelSHA256), encoderResult.Enrichments, nil); err != nil {
+			return err
+		}
+		for _, encoderReceipt := range encoderResult.Receipts {
+			if err := persistReceipt(layout, encoderReceipt); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func yaraCandidate(artifact domain.ArtifactRecord) bool {
+	path := strings.ToLower(filepath.ToSlash(artifact.OriginalPath))
+	ext := strings.ToLower(filepath.Ext(path))
+	return strings.Contains(path, "/tmp/") || strings.Contains(path, "/var/tmp/") || ext == ".sh" || ext == ".py" || ext == ".pl" || ext == ".elf" || ext == ".exe"
+}
+
+func runEpisodesInsightsExport(ctx context.Context, options AnalyzeOptions, layout workspace.Layout, cfg config.Config, metadata workspace.Metadata, hostID string, validation bundle.Result, events []domain.EventRecord, decisions []domain.FilterDecision, eventsMarker, decisionsMarker receipt.StageMarker, result *AnalyzeResult, advance func(domain.JobState, string) error) error {
+	if err := advance(domain.JobCorrelating, "correlating selected events"); err != nil {
+		return err
+	}
+	episodesInput := workspace.StableID("episodes", eventsMarker.OutputHash, decisionsMarker.OutputHash)
+	var episodes []domain.EpisodeRecord
+	episodesMarker, markerErr := readStage(layout, "episodes", episodesInput)
+	var err error
+	if markerErr == nil {
+		episodes, err = loadMarkedRecords[domain.EpisodeRecord](layout, episodesMarker)
+	} else if errors.Is(markerErr, os.ErrNotExist) {
+		episodes, err = correlateEpisodes(ctx, events, decisions, correlation.Options{})
+		if err == nil {
+			episodes, episodesMarker, err = ensureRecords(layout, cfg, metadata, hostID, "episodes", episodesInput, episodes, nil)
+		}
+	} else {
+		err = markerErr
+	}
+	if err != nil {
+		return err
+	}
+	insightsInput := workspace.StableID("insights", episodesMarker.OutputHash, metadata.CreatedAtUTC.Format(time.RFC3339Nano))
+	var insights []domain.InsightRecord
+	insightsMarker, markerErr := readStage(layout, "insights", insightsInput)
+	if markerErr == nil {
+		insights, err = loadMarkedRecords[domain.InsightRecord](layout, insightsMarker)
+	} else if errors.Is(markerErr, os.ErrNotExist) {
+		insights, err = buildInsights(ctx, episodes, metadata.CreatedAtUTC)
+		if err == nil {
+			insights, insightsMarker, err = ensureRecords(layout, cfg, metadata, hostID, "insights", insightsInput, insights, nil)
+		}
+	} else {
+		err = markerErr
+	}
+	if err != nil {
+		return err
+	}
+	result.Episodes = len(episodes)
+	result.Insights = len(insights)
+
+	if err := advance(domain.JobExporting, "writing portable exports"); err != nil {
+		return err
+	}
+	coverage := map[string]any{
+		"bundle": validation.ManifestInfo.BundleID, "inventory_records": len(validation.Inventory), "events": len(events),
+		"package_state": validation.Package.State, "payload_state": validation.Payload.State, "collection_state": validation.Collection.State,
+		"parser_warnings": len(result.Warnings),
+	}
+	exportInput := workspace.StableID("export", eventsMarker.OutputHash, episodesMarker.OutputHash, insightsMarker.OutputHash, hashJSON(coverage), hashJSON(result.Warnings))
+	exportResult, err := resumableExport(ctx, layout, metadata, exportInput, export.Dataset{Timeline: events, Insights: insights, Episodes: episodes, Coverage: coverage, Errors: result.Warnings}, options.Fault)
+	if err != nil {
+		return err
+	}
+	result.Exports = exportResult.Artifacts
+	if err := advance(domain.JobComplete, "analysis complete"); err != nil {
+		return err
+	}
+	emitProgress(options.Progress, Progress{Stage: domain.JobComplete, Current: int64(len(events)), Total: int64(len(events)), Message: "analysis complete"})
+	return nil
+}
+
+func runYARA(ctx context.Context, options AnalyzeOptions, layout workspace.Layout, cfg config.Config, metadata workspace.Metadata, hostID, jobID, operationID, invOutputHash string, selected []domain.ArtifactRecord, objects map[string]string, result *AnalyzeResult) error {
+	if options.YARAExecutable == "" {
+		return nil
+	}
+	runner, err := newAdapter(adapter.Config{Executable: options.YARAExecutable, ExpectedSHA256: options.YARASHA256, Timeout: cfg.AdapterTimeout})
+	if err != nil {
+		return err
+	}
+	gateway, err := yara.New(yara.Config{Runner: runner, RulesetPath: options.YARARulesetPath, RulesetSHA256: strings.ToLower(options.YARARulesetSHA256), JobID: jobID, OperationID: operationID, SepiaVersion: version.Version})
+	if err != nil {
+		return err
+	}
+	var yaraObjects []yara.Object
+	for _, artifact := range selected {
+		objectPath, ok := objects[artifact.ArtifactID]
+		if !ok || !yaraCandidate(artifact) {
+			continue
+		}
+		yaraObjects = append(yaraObjects, yara.Object{ObjectID: artifact.ObjectID, Path: objectPath, SHA256: artifact.SHA256, Size: artifact.Size, Selected: true})
+	}
+	yaraResult, scanErr := scanYARA(gateway, ctx, yaraObjects)
+	if scanErr != nil {
+		result.Warnings = append(result.Warnings, "YARA enrichment incomplete: "+scanErr.Error())
+	} else {
+		result.YARAMatches = len(yaraResult.Matches)
+		if _, _, err := ensureRecords(layout, cfg, metadata, hostID, "yara", workspace.StableID("yara", invOutputHash, options.YARARulesetSHA256), yaraResult.Matches, nil); err != nil {
+			return err
+		}
+		if err := persistReceipt(layout, yaraResult.Receipt); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func runParseAndNormalize(ctx context.Context, options AnalyzeOptions, layout workspace.Layout, cfg config.Config, metadata workspace.Metadata, hostID, operationID string, validation bundle.Result, invOutputHash string, result *AnalyzeResult, check func(string, int) error, advance func(domain.JobState, string) error) ([]domain.EventRecord, []domain.ArtifactRecord, map[string]string, receipt.StageMarker, error) {
+	if err := advance(domain.JobParsing, "parsing selected artifacts"); err != nil {
+		return nil, nil, nil, receipt.StageMarker{}, err
+	}
+	eventsInput := workspace.StableID("events", invOutputHash)
 	eventsMarker, markerErr := readStage(layout, "events", eventsInput)
 	var events []domain.EventRecord
+	var err error
 	selected := make([]domain.ArtifactRecord, 0)
 	for _, artifact := range validation.Inventory {
 		if artifact.Status == "collected" && (len(artifact.ParserCandidates) > 0 || (options.YARAExecutable != "" && yaraCandidate(artifact))) {
@@ -277,23 +493,22 @@ func Analyze(ctx context.Context, options AnalyzeOptions) (result AnalyzeResult,
 		} else {
 			objects, err = materializeBundle(ctx, options.BundlePath, validation.Root, filepath.Join(layout.Root, "objects"), cfg, selected)
 			if err != nil {
-				return fail(err)
+				return nil, nil, nil, receipt.StageMarker{}, err
 			}
 		}
 	}
 	if markerErr == nil {
 		events, err = loadMarkedRecords[domain.EventRecord](layout, eventsMarker)
-		if err != nil {
-			return fail(err)
+		if err == nil {
+			result.Warnings = append(result.Warnings, eventsMarker.Warnings...)
 		}
-		result.Warnings = append(result.Warnings, eventsMarker.Warnings...)
 	} else if !errors.Is(markerErr, os.ErrNotExist) {
-		return fail(markerErr)
+		err = markerErr
 	} else {
 		rawEvents := make([]parser.RawEvent, 0, len(validation.Inventory))
 		for i, artifact := range validation.Inventory {
 			if err := check("during_parse", i); err != nil {
-				return fail(err)
+				return nil, nil, nil, receipt.StageMarker{}, err
 			}
 			if artifact.Metadata != nil {
 				_ = parseMetadata(ctx, artifact, func(raw parser.RawEvent) error {
@@ -310,7 +525,7 @@ func Analyze(ctx context.Context, options AnalyzeOptions) (result AnalyzeResult,
 					}
 					file, openErr := openFile(objectPath)
 					if openErr != nil {
-						return fail(openErr)
+						return nil, nil, nil, receipt.StageMarker{}, openErr
 					}
 					parseErr := implementation.Parse(ctx, file, artifact.ArtifactID, func(raw parser.RawEvent) error {
 						raw.SourceSHA256 = artifact.SHA256
@@ -335,191 +550,27 @@ func Analyze(ctx context.Context, options AnalyzeOptions) (result AnalyzeResult,
 		}
 
 		if err := advance(domain.JobNormalizing, "normalizing events"); err != nil {
-			return fail(err)
+			return nil, nil, nil, receipt.StageMarker{}, err
 		}
 		events = make([]domain.EventRecord, 0, len(rawEvents))
 		normalizationContext := normalize.Context{OperationID: operationID, BundleID: validation.ManifestInfo.BundleID, HostID: hostID}
 		for i, raw := range rawEvents {
 			if err := check("during_normalization", i); err != nil {
-				return fail(err)
+				return nil, nil, nil, receipt.StageMarker{}, err
 			}
 			event, err := normalizeEvent(ctx, normalizationContext, raw)
 			if err != nil {
-				return fail(err)
+				return nil, nil, nil, receipt.StageMarker{}, err
 			}
 			events = append(events, event)
 		}
 		timeline.Sort(events)
 		events, eventsMarker, err = ensureRecords(layout, cfg, metadata, hostID, "events", eventsInput, events, result.Warnings)
 		if err != nil {
-			return fail(err)
+			return nil, nil, nil, receipt.StageMarker{}, err
 		}
 	}
-	result.Events = len(events)
-
-	if err := advance(domain.JobFiltering, "applying deterministic rules"); err != nil {
-		return fail(err)
-	}
-	decisionsInput := workspace.StableID("decisions", eventsMarker.OutputHash)
-	var decisions []domain.FilterDecision
-	decisionsMarker, markerErr := readStage(layout, "decisions", decisionsInput)
-	if markerErr == nil {
-		decisions, err = loadMarkedRecords[domain.FilterDecision](layout, decisionsMarker)
-	} else if errors.Is(markerErr, os.ErrNotExist) {
-		decisions, err = evaluateRules(ctx, events)
-		if err == nil {
-			decisions, decisionsMarker, err = ensureRecords(layout, cfg, metadata, hostID, "decisions", decisionsInput, decisions, nil)
-		}
-	} else {
-		err = markerErr
-	}
-	if err != nil {
-		return fail(err)
-	}
-	result.Decisions = len(decisions)
-	if options.YARAExecutable != "" {
-		runner, err := newAdapter(adapter.Config{Executable: options.YARAExecutable, ExpectedSHA256: options.YARASHA256, Timeout: cfg.AdapterTimeout})
-		if err != nil {
-			return fail(err)
-		}
-		gateway, err := yara.New(yara.Config{Runner: runner, RulesetPath: options.YARARulesetPath, RulesetSHA256: strings.ToLower(options.YARARulesetSHA256), JobID: jobID, OperationID: operationID, SepiaVersion: version.Version})
-		if err != nil {
-			return fail(err)
-		}
-		var yaraObjects []yara.Object
-		for _, artifact := range selected {
-			objectPath, ok := objects[artifact.ArtifactID]
-			if !ok || !yaraCandidate(artifact) {
-				continue
-			}
-			yaraObjects = append(yaraObjects, yara.Object{ObjectID: artifact.ObjectID, Path: objectPath, SHA256: artifact.SHA256, Size: artifact.Size, Selected: true})
-		}
-		yaraResult, scanErr := scanYARA(gateway, ctx, yaraObjects)
-		if scanErr != nil {
-			result.Warnings = append(result.Warnings, "YARA enrichment incomplete: "+scanErr.Error())
-		} else {
-			result.YARAMatches = len(yaraResult.Matches)
-			if _, _, err := ensureRecords(layout, cfg, metadata, hostID, "yara", workspace.StableID("yara", inventoryMarker.OutputHash, options.YARARulesetSHA256), yaraResult.Matches, nil); err != nil {
-				return fail(err)
-			}
-			if err := persistReceipt(layout, yaraResult.Receipt); err != nil {
-				return fail(err)
-			}
-		}
-	}
-	transitionReason := "optional encoder not configured; deterministic fallback retained"
-	if options.EncoderExecutable != "" {
-		transitionReason = "running selected events through optional encoder"
-	}
-	if err := advance(domain.JobEncoding, transitionReason); err != nil {
-		return fail(err)
-	}
-	if options.EncoderExecutable != "" {
-		if options.EncoderModelPath == "" || options.EncoderModelID == "" || options.EncoderModelSHA256 == "" {
-			return fail(errors.New("enabled encoder requires model path, model ID and model SHA-256"))
-		}
-		actualModelHash, err := hashFile(options.EncoderModelPath)
-		if err != nil {
-			return fail(fmt.Errorf("verify encoder model: %w", err))
-		}
-		if !strings.EqualFold(actualModelHash, options.EncoderModelSHA256) {
-			return fail(fmt.Errorf("encoder model SHA-256 mismatch: got %s", actualModelHash))
-		}
-		runner, err := newAdapter(adapter.Config{Executable: options.EncoderExecutable, ExpectedSHA256: options.EncoderSHA256, Args: []string{"--model", options.EncoderModelPath}, Timeout: cfg.AdapterTimeout})
-		if err != nil {
-			return fail(err)
-		}
-		gateway, err := encoder.New(encoder.Config{Runner: runner, ModelID: options.EncoderModelID, ModelSHA256: strings.ToLower(options.EncoderModelSHA256), BatchSize: cfg.EncoderBatchSize, MaxRetries: 1, BreakerFailures: 2, BreakerCooldown: time.Minute, JobID: jobID, OperationID: operationID, SepiaVersion: version.Version})
-		if err != nil {
-			return fail(err)
-		}
-		selectedIDs := make(map[string]bool, len(decisions))
-		for _, decision := range decisions {
-			selectedIDs[decision.EventID] = decision.Selected
-		}
-		var candidates []domain.EventRecord
-		for _, event := range events {
-			if selectedIDs[event.EventID] {
-				candidates = append(candidates, event)
-			}
-		}
-		encoderResult, enrichErr := enrichEvents(gateway, ctx, candidates)
-		if enrichErr != nil {
-			result.Warnings = append(result.Warnings, "Encoder enrichment incomplete: "+enrichErr.Error())
-		} else {
-			result.Enrichments = len(encoderResult.Enrichments)
-			if _, _, err := ensureRecords(layout, cfg, metadata, hostID, "enrichments", workspace.StableID("enrichments", decisionsMarker.OutputHash, options.EncoderModelSHA256), encoderResult.Enrichments, nil); err != nil {
-				return fail(err)
-			}
-			for _, encoderReceipt := range encoderResult.Receipts {
-				if err := persistReceipt(layout, encoderReceipt); err != nil {
-					return fail(err)
-				}
-			}
-		}
-	}
-	if err := advance(domain.JobCorrelating, "correlating selected events"); err != nil {
-		return fail(err)
-	}
-	episodesInput := workspace.StableID("episodes", eventsMarker.OutputHash, decisionsMarker.OutputHash)
-	var episodes []domain.EpisodeRecord
-	episodesMarker, markerErr := readStage(layout, "episodes", episodesInput)
-	if markerErr == nil {
-		episodes, err = loadMarkedRecords[domain.EpisodeRecord](layout, episodesMarker)
-	} else if errors.Is(markerErr, os.ErrNotExist) {
-		episodes, err = correlateEpisodes(ctx, events, decisions, correlation.Options{})
-		if err == nil {
-			episodes, episodesMarker, err = ensureRecords(layout, cfg, metadata, hostID, "episodes", episodesInput, episodes, nil)
-		}
-	} else {
-		err = markerErr
-	}
-	if err != nil {
-		return fail(err)
-	}
-	insightsInput := workspace.StableID("insights", episodesMarker.OutputHash, metadata.CreatedAtUTC.Format(time.RFC3339Nano))
-	var insights []domain.InsightRecord
-	insightsMarker, markerErr := readStage(layout, "insights", insightsInput)
-	if markerErr == nil {
-		insights, err = loadMarkedRecords[domain.InsightRecord](layout, insightsMarker)
-	} else if errors.Is(markerErr, os.ErrNotExist) {
-		insights, err = buildInsights(ctx, episodes, metadata.CreatedAtUTC)
-		if err == nil {
-			insights, insightsMarker, err = ensureRecords(layout, cfg, metadata, hostID, "insights", insightsInput, insights, nil)
-		}
-	} else {
-		err = markerErr
-	}
-	if err != nil {
-		return fail(err)
-	}
-	result.Episodes, result.Insights = len(episodes), len(insights)
-
-	if err := advance(domain.JobExporting, "writing portable exports"); err != nil {
-		return fail(err)
-	}
-	coverage := map[string]any{
-		"bundle": validation.ManifestInfo.BundleID, "inventory_records": len(validation.Inventory), "events": len(events),
-		"package_state": validation.Package.State, "payload_state": validation.Payload.State, "collection_state": validation.Collection.State,
-		"parser_warnings": len(result.Warnings),
-	}
-	exportInput := workspace.StableID("export", eventsMarker.OutputHash, episodesMarker.OutputHash, insightsMarker.OutputHash, hashJSON(coverage), hashJSON(result.Warnings))
-	exportResult, err := resumableExport(ctx, layout, metadata, exportInput, export.Dataset{Timeline: events, Insights: insights, Episodes: episodes, Coverage: coverage, Errors: result.Warnings}, options.Fault)
-	if err != nil {
-		return fail(err)
-	}
-	result.Exports = exportResult.Artifacts
-	if err := advance(domain.JobComplete, "analysis complete"); err != nil {
-		return fail(err)
-	}
-	emitProgress(options.Progress, Progress{Stage: domain.JobComplete, Current: int64(len(events)), Total: int64(len(events)), Message: "analysis complete"})
-	return result, nil
-}
-
-func yaraCandidate(artifact domain.ArtifactRecord) bool {
-	path := strings.ToLower(filepath.ToSlash(artifact.OriginalPath))
-	ext := strings.ToLower(filepath.Ext(path))
-	return strings.Contains(path, "/tmp/") || strings.Contains(path, "/var/tmp/") || ext == ".sh" || ext == ".py" || ext == ".pl" || ext == ".elf" || ext == ".exe"
+	return events, selected, objects, eventsMarker, err
 }
 
 func persistReceipt(layout workspace.Layout, record domain.ReceiptRecord) error {

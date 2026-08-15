@@ -104,56 +104,99 @@ func stableArtifactID(host, path, digest string) string {
 	return hex.EncodeToString(s[:])
 }
 
+// routeContext bundles the normalized inputs used by every route rule.
+type routeContext struct {
+	path    string
+	base    string
+	prefix  []byte
+	prefix8 string
+}
+
+// routeRule is a single declarative entry in the parser-routing table. The
+// first rule whose match returns true wins, mirroring the previous switch.
+type routeRule struct {
+	parser string
+	match  func(routeContext) bool
+}
+
+var routeRules = []routeRule{
+	{parser: "windows-evtx", match: func(c routeContext) bool { return len(c.prefix) >= 8 && c.prefix8 == "ElfFile\x00" }},
+	{parser: "windows-prefetch", match: func(c routeContext) bool { return len(c.prefix) >= 8 && string(c.prefix[4:8]) == "SCCA" }},
+	{parser: "windows-evtx", match: func(c routeContext) bool { return strings.HasSuffix(c.path, ".evtx") }},
+	{parser: "windows-prefetch", match: func(c routeContext) bool { return strings.HasSuffix(c.path, ".pf") }},
+	{parser: "windows-registry-reg", match: matchesRegistry},
+	{parser: "windows-powershell-history", match: func(c routeContext) bool {
+		return strings.Contains(c.path, "consolehost_history") || (strings.Contains(c.path, "powershell") && strings.Contains(c.path, "history"))
+	}},
+	{parser: "windows-powershell-log", match: func(c routeContext) bool {
+		return strings.Contains(c.path, "powershell") && (strings.HasSuffix(c.path, ".log") || strings.HasSuffix(c.path, ".txt") || strings.HasSuffix(c.path, ".jsonl"))
+	}},
+	{parser: "windows-amcache-text", match: func(c routeContext) bool {
+		return strings.Contains(c.base, "amcache") && (strings.HasSuffix(c.path, ".csv") || strings.HasSuffix(c.path, ".txt"))
+	}},
+	{parser: "windows-shimcache-text", match: func(c routeContext) bool {
+		return (strings.Contains(c.base, "shimcache") || strings.Contains(c.base, "appcompatcache")) && (strings.HasSuffix(c.path, ".csv") || strings.HasSuffix(c.path, ".txt"))
+	}},
+	{parser: "windows-mft-csv", match: func(c routeContext) bool {
+		return (strings.Contains(c.base, "mft") || strings.Contains(c.base, "bodyfile")) && strings.HasSuffix(c.path, ".csv")
+	}},
+	{parser: "windows-browser-history", match: func(c routeContext) bool {
+		return (strings.Contains(c.path, "browser") || strings.Contains(c.path, "history") || strings.Contains(c.path, "chrome") || strings.Contains(c.path, "edge") || strings.Contains(c.path, "firefox")) && (strings.HasSuffix(c.path, ".csv") || strings.HasSuffix(c.path, ".json") || strings.HasSuffix(c.path, ".jsonl"))
+	}},
+	{parser: "linux-pacman", match: func(c routeContext) bool {
+		return strings.HasSuffix(c.path, "/var/log/pacman.log") || strings.HasSuffix(c.path, "pacman.log")
+	}},
+	{parser: "linux-wtmp", match: func(c routeContext) bool {
+		return strings.HasSuffix(c.path, "/wtmp") || strings.HasSuffix(c.path, "wtmp")
+	}},
+	{parser: "linux-btmp", match: func(c routeContext) bool {
+		return strings.HasSuffix(c.path, "/btmp") || strings.HasSuffix(c.path, "btmp")
+	}},
+	{parser: "linux-journald", match: func(c routeContext) bool {
+		return strings.HasSuffix(c.path, ".journal") || strings.HasSuffix(c.path, ".journal~") || string(c.prefix) == "LPKSHHRH"
+	}},
+	{parser: "linux-systemd-unit", match: func(c routeContext) bool {
+		return strings.HasSuffix(c.path, ".service") || strings.HasSuffix(c.path, ".timer") || strings.HasSuffix(c.path, ".socket")
+	}},
+	{parser: "linux-passwd", match: func(c routeContext) bool {
+		return strings.HasSuffix(c.path, "/etc/passwd") || strings.HasSuffix(c.path, "etc/passwd")
+	}},
+	{parser: "linux-group", match: func(c routeContext) bool {
+		return strings.HasSuffix(c.path, "/etc/group") || strings.HasSuffix(c.path, "etc/group")
+	}},
+	{parser: "linux-shell-history", match: func(c routeContext) bool { return strings.Contains(c.path, "history") }},
+	{parser: "linux-auth-text", match: func(c routeContext) bool {
+		return strings.HasSuffix(c.path, "/auth.log") || strings.HasSuffix(c.path, "/secure") || c.path == "auth.log" || c.path == "secure"
+	}},
+	{parser: "linux-syslog", match: func(c routeContext) bool {
+		return strings.Contains(c.path, "/var/log/") || strings.HasSuffix(c.path, ".log")
+	}},
+}
+
+func matchesRegistry(c routeContext) bool {
+	return strings.HasSuffix(c.path, ".reg") ||
+		strings.HasPrefix(string(c.prefix), "Windows Registry Editor") ||
+		strings.HasPrefix(string(c.prefix), "REGEDIT4") ||
+		hasUTF16LEPrefix(c.prefix, "Windows Registry Editor")
+}
+
 // Route returns candidates only; parsers still validate their input.
 func Route(path string, prefix []byte) []string {
 	p := strings.ToLower(filepath.ToSlash(path))
-	base := strings.ToLower(filepath.Base(p))
-	var out []string
-	switch {
-	case len(prefix) >= 8 && string(prefix[:8]) == "ElfFile\x00":
-		out = append(out, "windows-evtx")
-	case len(prefix) >= 8 && string(prefix[4:8]) == "SCCA":
-		out = append(out, "windows-prefetch")
-	case strings.HasSuffix(p, ".evtx"):
-		out = append(out, "windows-evtx")
-	case strings.HasSuffix(p, ".pf"):
-		out = append(out, "windows-prefetch")
-	case strings.HasSuffix(p, ".reg") || strings.HasPrefix(string(prefix), "Windows Registry Editor") || strings.HasPrefix(string(prefix), "REGEDIT4") || hasUTF16LEPrefix(prefix, "Windows Registry Editor"):
-		out = append(out, "windows-registry-reg")
-	case strings.Contains(p, "consolehost_history") || (strings.Contains(p, "powershell") && strings.Contains(p, "history")):
-		out = append(out, "windows-powershell-history")
-	case strings.Contains(p, "powershell") && (strings.HasSuffix(p, ".log") || strings.HasSuffix(p, ".txt") || strings.HasSuffix(p, ".jsonl")):
-		out = append(out, "windows-powershell-log")
-	case strings.Contains(base, "amcache") && (strings.HasSuffix(p, ".csv") || strings.HasSuffix(p, ".txt")):
-		out = append(out, "windows-amcache-text")
-	case (strings.Contains(base, "shimcache") || strings.Contains(base, "appcompatcache")) && (strings.HasSuffix(p, ".csv") || strings.HasSuffix(p, ".txt")):
-		out = append(out, "windows-shimcache-text")
-	case (strings.Contains(base, "mft") || strings.Contains(base, "bodyfile")) && strings.HasSuffix(p, ".csv"):
-		out = append(out, "windows-mft-csv")
-	case (strings.Contains(p, "browser") || strings.Contains(p, "history") || strings.Contains(p, "chrome") || strings.Contains(p, "edge") || strings.Contains(p, "firefox")) && (strings.HasSuffix(p, ".csv") || strings.HasSuffix(p, ".json") || strings.HasSuffix(p, ".jsonl")):
-		out = append(out, "windows-browser-history")
-	case strings.HasSuffix(p, "/var/log/pacman.log") || strings.HasSuffix(p, "pacman.log"):
-		out = append(out, "linux-pacman")
-	case strings.HasSuffix(p, "/wtmp") || strings.HasSuffix(p, "wtmp"):
-		out = append(out, "linux-wtmp")
-	case strings.HasSuffix(p, "/btmp") || strings.HasSuffix(p, "btmp"):
-		out = append(out, "linux-btmp")
-	case strings.HasSuffix(p, ".journal") || strings.HasSuffix(p, ".journal~") || string(prefix) == "LPKSHHRH":
-		out = append(out, "linux-journald")
-	case strings.HasSuffix(p, ".service") || strings.HasSuffix(p, ".timer") || strings.HasSuffix(p, ".socket"):
-		out = append(out, "linux-systemd-unit")
-	case strings.HasSuffix(p, "/etc/passwd") || strings.HasSuffix(p, "etc/passwd"):
-		out = append(out, "linux-passwd")
-	case strings.HasSuffix(p, "/etc/group") || strings.HasSuffix(p, "etc/group"):
-		out = append(out, "linux-group")
-	case strings.Contains(p, "history"):
-		out = append(out, "linux-shell-history")
-	case strings.HasSuffix(p, "/auth.log") || strings.HasSuffix(p, "/secure") || p == "auth.log" || p == "secure":
-		out = append(out, "linux-auth-text")
-	case strings.Contains(p, "/var/log/") || strings.HasSuffix(p, ".log"):
-		out = append(out, "linux-syslog")
+	ctx := routeContext{
+		path:   p,
+		base:   strings.ToLower(filepath.Base(p)),
+		prefix: prefix,
 	}
-	return out
+	if len(prefix) >= 8 {
+		ctx.prefix8 = string(prefix[:8])
+	}
+	for _, rule := range routeRules {
+		if rule.match(ctx) {
+			return []string{rule.parser}
+		}
+	}
+	return nil
 }
 
 func hasUTF16LEPrefix(data []byte, text string) bool {

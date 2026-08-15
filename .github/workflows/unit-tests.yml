@@ -36,7 +36,7 @@ jobs:
 
       - name: Generate coverage
         run: |
-          go test -count=1 -coverprofile=coverage_cov -covermode=atomic ./...
+          go test -count=1 -coverprofile=coverage_cov -covermode=atomic ./cmd/... ./internal/...
           go tool cover -html=coverage_cov -o coverage.html
           total=$(go tool cover -func=coverage_cov | awk '/total:/ {gsub(/%/, "", $NF); print $NF}')
           echo "Total coverage: ${total}%"
@@ -47,3 +47,27 @@ jobs:
         with:
           name: coverage-report
           path: coverage.html
+
+  crap:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.6'
+          cache: true
+
+      - name: Download dependencies
+        run: go mod download
+
+      - name: Run CRAP audit
+        run: sh ./scripts/crap.sh 60.0
+
+      - name: Upload CRAP report
+        uses: actions/upload-artifact@v4
+        with:
+          name: crap-report
+          path: reports/

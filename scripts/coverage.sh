@@ -10,7 +10,7 @@ cov_file="coverage_cov"
 html_file="coverage.html"
 min="${SEPIA_COVERAGE_MIN:-100}"
 
-go test -count=1 -coverprofile="$cov_file" -covermode=atomic ./...
+go test -count=1 -coverprofile="$cov_file" -covermode=atomic ./cmd/... ./internal/...
 
 echo ""
 echo "--- Per-function coverage ---"

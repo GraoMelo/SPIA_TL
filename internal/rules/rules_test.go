@@ -33,3 +33,16 @@ func TestRulesAndSequence(t *testing.T) {
 		}
 	}
 }
+
+func TestMatchesCleanupActionLogClear(t *testing.T) {
+	got := matchesCleanup(domain.EventRecord{Action: "log_clear"}, "")
+	if !got {
+		t.Fatal("matchesCleanup with Action=log_clear should return true")
+	}
+}
+
+func TestMatchesCronCrontabWithoutWriteAction(t *testing.T) {
+	if !matchesCron(domain.EventRecord{}, "crontab -e") {
+		t.Fatal("crontab command should match without a write action")
+	}
+}

@@ -19,6 +19,50 @@ const (
 
 var reasons = map[string]string{RuleRootRemote: "ROOT_REMOTE_LOGIN", RuleDownloadTmp: "DOWNLOAD_TO_TEMP", RuleCron: "CRON_MODIFICATION", RuleCleanup: "ANTI_FORENSIC_CLEANUP", RuleCreateExecuteDelete: "CREATE_EXECUTE_DELETE_SEQUENCE"}
 
+// ruleMatcher captures a single per-event rule and its predicate. Each rule
+// owns its own condition set, keeping Evaluate as a flat dispatcher.
+type ruleMatcher struct {
+	name  string
+	match func(e domain.EventRecord, lower string) bool
+}
+
+var eventRuleMatchers = []ruleMatcher{
+	{name: RuleRootRemote, match: matchesRootRemote},
+	{name: RuleDownloadTmp, match: matchesDownloadTmp},
+	{name: RuleCron, match: matchesCron},
+	{name: RuleCleanup, match: matchesCleanup},
+}
+
+func matchesRootRemote(e domain.EventRecord, _ string) bool {
+	return e.EventType == "authentication" && e.Action == "login" && e.Outcome == "success" && e.User == "root" && e.SourceIP != ""
+}
+
+func matchesDownloadTmp(e domain.EventRecord, lower string) bool {
+	downloader := strings.Contains(lower, "curl ") || strings.Contains(lower, "wget ")
+	if !downloader && e.Action != "download" {
+		return false
+	}
+	return strings.Contains(lower, "/tmp/") || strings.HasSuffix(lower, "/tmp")
+}
+
+func matchesCron(e domain.EventRecord, lower string) bool {
+	if strings.Contains(lower, "crontab ") {
+		return true
+	}
+	cronWrite := e.Action == "create" || e.Action == "modify" || e.Action == "write" || e.Action == "definition"
+	if !cronWrite {
+		return false
+	}
+	return strings.Contains(lower, "/etc/cron") || strings.Contains(strings.ToLower(e.Process), "cron")
+}
+
+func matchesCleanup(e domain.EventRecord, lower string) bool {
+	if e.Action == "log_clear" {
+		return true
+	}
+	return strings.Contains(lower, "history -c") || strings.Contains(lower, "shred ") || strings.Contains(lower, "rm -rf") || strings.Contains(lower, "> /var/log")
+}
+
 func Evaluate(ctx context.Context, events []domain.EventRecord) ([]domain.FilterDecision, error) {
 	byID := make(map[string]*domain.FilterDecision)
 	add := func(e domain.EventRecord, rule string) {
@@ -42,18 +86,10 @@ func Evaluate(ctx context.Context, events []domain.EventRecord) ([]domain.Filter
 			return nil, err
 		}
 		lower := strings.ToLower(strings.Join([]string{e.Description, e.CommandLine, e.FilePath, e.Process}, " "))
-		if e.EventType == "authentication" && e.Action == "login" && e.Outcome == "success" && e.User == "root" && e.SourceIP != "" {
-			add(e, RuleRootRemote)
-		}
-		if (strings.Contains(lower, "curl ") || strings.Contains(lower, "wget ") || e.Action == "download") && (strings.Contains(lower, "/tmp/") || strings.HasSuffix(lower, "/tmp")) {
-			add(e, RuleDownloadTmp)
-		}
-		cronWrite := e.Action == "create" || e.Action == "modify" || e.Action == "write" || e.Action == "definition"
-		if (strings.Contains(lower, "/etc/cron") && cronWrite) || strings.Contains(lower, "crontab ") || (strings.Contains(strings.ToLower(e.Process), "cron") && cronWrite) {
-			add(e, RuleCron)
-		}
-		if strings.Contains(lower, "history -c") || strings.Contains(lower, "shred ") || strings.Contains(lower, "rm -rf") || strings.Contains(lower, "> /var/log") || e.Action == "log_clear" {
-			add(e, RuleCleanup)
+		for _, matcher := range eventRuleMatchers {
+			if matcher.match(e, lower) {
+				add(e, matcher.name)
+			}
 		}
 	}
 	// Sequence correlation is deliberately strict: same host, same non-empty path,

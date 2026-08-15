@@ -291,17 +291,30 @@ func scanArchive(ctx context.Context, archivePath string, cfg config.Config) (fi
 	return result, nil
 }
 
+type wantedPayload struct {
+	record ManifestArtifact
+}
+
 func validatePayloads(ctx context.Context, archivePath string, cfg config.Config, pass firstPass, manifest Manifest, result *Result) error {
-	type wantedPayload struct {
-		record      ManifestArtifact
-		archivePath string
-	}
-	wanted := make(map[string]wantedPayload)
 	records := manifest.records()
 	if len(records) > cfg.MaxManifestRecords && cfg.MaxManifestRecords >= 0 {
 		result.Payload = ComponentValidation{State: StateInvalid, Detail: "manifest record limit exceeded"}
 		return errors.New(result.Payload.Detail)
 	}
+	wanted, err := buildWantedPayloads(records, pass, cfg, result)
+	if err != nil {
+		return err
+	}
+	if err := verifyCollectedPayloads(ctx, archivePath, cfg, pass, manifest, wanted, result); err != nil {
+		return err
+	}
+	appendUncollectedRecords(records, manifest, result)
+	sort.Slice(result.Inventory, func(i, j int) bool { return result.Inventory[i].ArtifactID < result.Inventory[j].ArtifactID })
+	return nil
+}
+
+func buildWantedPayloads(records []ManifestArtifact, pass firstPass, cfg config.Config, result *Result) (map[string]wantedPayload, error) {
+	wanted := make(map[string]wantedPayload)
 	for _, record := range records {
 		if !record.isCollected() {
 			continue
@@ -309,12 +322,12 @@ func validatePayloads(ctx context.Context, archivePath string, cfg config.Config
 		declared := record.payloadPath()
 		if declared == "" {
 			result.Payload = ComponentValidation{State: StateInvalid, Detail: "collected payload has no path"}
-			return errors.New(result.Payload.Detail)
+			return nil, errors.New(result.Payload.Detail)
 		}
 		safe, err := safeArchivePath(declared, cfg.MaxPathLength)
 		if err != nil {
 			result.Payload = ComponentValidation{State: StateInvalid, Detail: err.Error()}
-			return err
+			return nil, err
 		}
 		archiveName := safe
 		if safe != pass.root && !strings.HasPrefix(safe, pass.root+"/") {
@@ -322,24 +335,28 @@ func validatePayloads(ctx context.Context, archivePath string, cfg config.Config
 		}
 		if _, duplicate := wanted[archiveName]; duplicate {
 			result.Payload = ComponentValidation{State: StateInvalid, Detail: "duplicate manifest payload " + archiveName}
-			return errors.New(result.Payload.Detail)
+			return nil, errors.New(result.Payload.Detail)
 		}
 		entry, exists := pass.entries[archiveName]
 		if !exists {
 			result.Payload = ComponentValidation{State: StateInvalid, Detail: "missing collected payload " + archiveName}
-			return errors.New(result.Payload.Detail)
+			return nil, errors.New(result.Payload.Detail)
 		}
 		recordSize := record.payloadSize()
 		if recordSize < 0 || entry.Size != recordSize {
 			result.Payload = ComponentValidation{State: StateInvalid, Detail: "payload size mismatch for " + archiveName}
-			return errors.New(result.Payload.Detail)
+			return nil, errors.New(result.Payload.Detail)
 		}
 		if len(record.SHA256) != 64 {
 			result.Payload = ComponentValidation{State: StateInvalid, Detail: "invalid payload SHA-256 for " + archiveName}
-			return errors.New(result.Payload.Detail)
+			return nil, errors.New(result.Payload.Detail)
 		}
-		wanted[archiveName] = wantedPayload{record: record, archivePath: archiveName}
+		wanted[archiveName] = wantedPayload{record: record}
 	}
+	return wanted, nil
+}
+
+func verifyCollectedPayloads(ctx context.Context, archivePath string, cfg config.Config, pass firstPass, manifest Manifest, wanted map[string]wantedPayload, result *Result) error {
 	file, err := bundleOpen(archivePath)
 	if err != nil {
 		return fmt.Errorf("reopen bundle: %w", err)
@@ -417,6 +434,10 @@ func validatePayloads(ctx context.Context, archivePath string, cfg config.Config
 	for _, payload := range wanted {
 		result.PayloadBytes += payload.record.payloadSize()
 	}
+	return nil
+}
+
+func appendUncollectedRecords(records []ManifestArtifact, manifest Manifest, result *Result) {
 	for _, record := range records {
 		if record.isCollected() {
 			continue
@@ -439,8 +460,6 @@ func validatePayloads(ctx context.Context, archivePath string, cfg config.Config
 			Status: record.Status, VerificationState: "manifest_verified", Metadata: record.Metadata,
 		})
 	}
-	sort.Slice(result.Inventory, func(i, j int) bool { return result.Inventory[i].ArtifactID < result.Inventory[j].ArtifactID })
-	return nil
 }
 
 func validateSignature(canonical []byte, metadata map[string][]byte, options Options, result *Result) error {

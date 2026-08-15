@@ -24,7 +24,9 @@ PowerShell:
 
 The minimum coverage threshold defaults to 100% and can be overridden via the
 `SEPIA_COVERAGE_MIN` environment variable. The scripts exit with code 1 if
-total coverage is below the threshold.
+total coverage is below the threshold. Coverage and CRAP gates measure product
+code under `cmd/` and `internal/`; maintainer tooling under `scripts/tools/` is
+outside that scope.
 
 ## Coverage report
 
