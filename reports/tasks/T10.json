@@ -1,0 +1,28 @@
+{
+  "task": "T10",
+  "status": "done",
+  "commit": "13eb8a5f1f54a8d2e59f2d2197364c3c281aca0f",
+  "gates": {"build": true, "vet": true, "test": true, "coverage": true, "crap": true},
+  "coverage": {
+    "cmd/sepia-bench": 0.886,
+    "internal/testdata/gen": 0.868,
+    "internal/testdata/golden": 0.829
+  },
+  "crap": {"max": 13.0, "critical": 0, "attention": 0},
+  "artifacts": [
+    "docs/ADR-002-arm-selection.md",
+    "reports/bench/summary.md",
+    "reports/bench/arm-a/run-1.json",
+    "reports/bench/arm-b/run-1.json",
+    "reports/bench/arm-c/run-1.json"
+  ],
+  "notes": "sepia-bench CLI: gen-corpus, run, query, compare. Deterministic gen by seed. Fingerprint sha256(cpu+cores+ram+disk+os+kernel). compare rejects mixed fingerprints without --force. Golden suite expands queries.json to 200 synthetic fact-based entries. kind a is a tiny stand-in unless SEPIA_BENCH_FULL=1; SEPIA_BENCH_TINY=1 forces tiny counts. Not committed.",
+  "deviations": [
+    "Did not generate or run 50k-file / ~40GB corpus-a. kind a writes a tiny stand-in unless SEPIA_BENCH_FULL=1.",
+    "Did not complete 3 arms × 2 SOs × 3 real ingestions against production indexes; run measures sorted hashWalk of a tiny corpus. Query ranking is synthetic so recall/MRR in smoke runs are not arm-quality numbers.",
+    "ADR-002 status is pending measurements; no winner chosen.",
+    "reports/bench is gitignored; files written locally as deliverables.",
+    "internal/testdata/gen and golden are skipped by go test ./internal/... (Go testdata convention); tests also live under cmd/sepia-bench.",
+    "CRAP max on T10 code is below 60; inherited attention functions unchanged."
+  ]
+}

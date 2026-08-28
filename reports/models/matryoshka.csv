@@ -1,0 +1,5 @@
+model_id,dim,recall_at_10,index_bytes,status
+sepia-embed-multi,1024,,,not_run
+sepia-embed-multi,512,,,not_run
+sepia-embed-multi,256,,,not_run
+sepia-embed-multi,128,,,not_run

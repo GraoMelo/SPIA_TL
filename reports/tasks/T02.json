@@ -1,0 +1,16 @@
+{
+  "task": "T02",
+  "status": "done",
+  "commit": "13eb8a5f1f54a8d2e59f2d2197364c3c281aca0f",
+  "gates": {"build": true, "vet": true, "test": true, "coverage": true, "crap": true},
+  "coverage": {"internal/modelclient": 0.9702},
+  "crap": {"max": 12.0, "critical": 0, "attention": 0},
+  "artifacts": ["reports/encoderfile-viability.json", "reports/encoderfile-hashes.txt", "build/sepia-embed-mini.encoderfile", "build/sepia-ner.encoderfile"],
+  "notes": "encoderfile v0.7.1 (commit 32d72d9) built from source in WSL Ubuntu 26.04 (rustc 1.93.1, protoc 3.21.12). Exported ONNX in Python 3.14.4/optimum/transformers 4.57.1. MiniLM output renamed token_embeddings->last_hidden_state (optimum sentence_transformers export names). MultiLM INT8 avx512_vnni quant 90MB->23MB. NER fp32 431MB. Probe: dim 384, peak 111.7 chunks/s at batch 128. R1 Windows loopback confirmed (health 200 OK).",
+  "deviations": [
+    "chunks_per_sec 111.7 << 800 target: INT8 used --avx512_vnni on AVX2-only Ryzen 5 PRO 3500U (fallback). AVX2 re-quant started then aborted.",
+    "NER built but throughput not probed this session.",
+    "R2 (MSVC) not attempted; R3 (onnxdirect) remains documented fallback, not exercised.",
+    "Built .encoderfile binaries are gitignored; SHA-256 recorded in reports/models.json and reports/encoderfile-hashes.txt."
+  ]
+}

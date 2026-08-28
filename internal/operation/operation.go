@@ -187,6 +187,10 @@ func LoadManifest(path string) (Manifest, error) {
 	return manifest, nil
 }
 
+type bundleSeen struct {
+	path, id, hint map[string]bool
+}
+
 func validateManifest(m *Manifest, base string) error {
 	if m.SchemaVersion != ManifestSchemaVersion {
 		return fmt.Errorf("schema_version must be %q", ManifestSchemaVersion)
@@ -197,16 +201,10 @@ func validateManifest(m *Manifest, base string) error {
 	if len(m.Bundles) == 0 || len(m.Bundles) > 10000 {
 		return errors.New("bundles must contain 1 to 10000 entries")
 	}
-	if m.Policy.Verification != "full" {
-		return errors.New("policy.verification must be full")
+	if err := validatePolicy(m.Policy); err != nil {
+		return err
 	}
-	if m.Policy.MaxParallelHosts < 1 || m.Policy.MaxParallelHosts > 128 {
-		return errors.New("policy.max_parallel_hosts must be between 1 and 128")
-	}
-	if m.Policy.EncoderMode != "disabled" && m.Policy.EncoderMode != "selected_only" {
-		return errors.New("policy.encoder_mode must be disabled or selected_only")
-	}
-	seenPath, seenID, seenHint := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	seen := bundleSeen{path: map[string]bool{}, id: map[string]bool{}, hint: map[string]bool{}}
 	if m.WorkspaceRoot != "" && !filepath.IsAbs(m.WorkspaceRoot) {
 		resolved, err := operationAbs(filepath.Join(base, m.WorkspaceRoot))
 		if err != nil {
@@ -215,55 +213,74 @@ func validateManifest(m *Manifest, base string) error {
 		m.WorkspaceRoot = resolved
 	}
 	for i := range m.Bundles {
-		b := &m.Bundles[i]
-		if b.Path == "" || len(b.Path) > 4096 {
-			return fmt.Errorf("bundles[%d].path is invalid", i)
+		if err := validateBundleEntry(&m.Bundles[i], i, base, &seen); err != nil {
+			return err
 		}
-		if len(b.BundleID) > 200 {
-			return fmt.Errorf("bundles[%d].bundle_id exceeds 200 characters", i)
+	}
+	return nil
+}
+
+func validatePolicy(policy Policy) error {
+	if policy.Verification != "full" {
+		return errors.New("policy.verification must be full")
+	}
+	if policy.MaxParallelHosts < 1 || policy.MaxParallelHosts > 128 {
+		return errors.New("policy.max_parallel_hosts must be between 1 and 128")
+	}
+	if policy.EncoderMode != "disabled" && policy.EncoderMode != "selected_only" {
+		return errors.New("policy.encoder_mode must be disabled or selected_only")
+	}
+	return nil
+}
+
+func validateBundleEntry(b *Bundle, index int, base string, seen *bundleSeen) error {
+	if b.Path == "" || len(b.Path) > 4096 {
+		return fmt.Errorf("bundles[%d].path is invalid", index)
+	}
+	if len(b.BundleID) > 200 {
+		return fmt.Errorf("bundles[%d].bundle_id exceeds 200 characters", index)
+	}
+	if len(b.HostHint) > 200 {
+		return fmt.Errorf("bundles[%d].host_hint exceeds 200 characters", index)
+	}
+	if b.ExpectedSHA256 != "" && !validSHA256(b.ExpectedSHA256) {
+		return fmt.Errorf("bundles[%d].expected_sha256 is invalid", index)
+	}
+	b.ExpectedSHA256 = strings.ToLower(b.ExpectedSHA256)
+	resolved := b.Path
+	if !filepath.IsAbs(resolved) {
+		resolved = filepath.Join(base, resolved)
+	}
+	resolved, err := operationAbs(resolved)
+	if err != nil {
+		return fmt.Errorf("bundles[%d].path: %w", index, err)
+	}
+	info, err := operationStat(resolved)
+	if err != nil {
+		return fmt.Errorf("bundles[%d].path: %w", index, err)
+	}
+	if !info.IsDir() && !info.Mode().IsRegular() {
+		return fmt.Errorf("bundles[%d].path is not a regular file or directory", index)
+	}
+	key := strings.ToLower(filepath.Clean(resolved))
+	if seen.path[key] {
+		return fmt.Errorf("duplicate bundle path %q", b.Path)
+	}
+	seen.path[key] = true
+	b.Path = resolved
+	if b.BundleID != "" {
+		key = strings.ToLower(b.BundleID)
+		if seen.id[key] {
+			return fmt.Errorf("duplicate bundle_id %q", b.BundleID)
 		}
-		if len(b.HostHint) > 200 {
-			return fmt.Errorf("bundles[%d].host_hint exceeds 200 characters", i)
+		seen.id[key] = true
+	}
+	if b.HostHint != "" {
+		key = strings.ToLower(b.HostHint)
+		if seen.hint[key] {
+			return fmt.Errorf("duplicate host_hint %q", b.HostHint)
 		}
-		if b.ExpectedSHA256 != "" && !validSHA256(b.ExpectedSHA256) {
-			return fmt.Errorf("bundles[%d].expected_sha256 is invalid", i)
-		}
-		b.ExpectedSHA256 = strings.ToLower(b.ExpectedSHA256)
-		resolved := b.Path
-		if !filepath.IsAbs(resolved) {
-			resolved = filepath.Join(base, resolved)
-		}
-		resolved, err := operationAbs(resolved)
-		if err != nil {
-			return fmt.Errorf("bundles[%d].path: %w", i, err)
-		}
-		info, err := operationStat(resolved)
-		if err != nil {
-			return fmt.Errorf("bundles[%d].path: %w", i, err)
-		}
-		if !info.IsDir() && !info.Mode().IsRegular() {
-			return fmt.Errorf("bundles[%d].path is not a regular file or directory", i)
-		}
-		key := strings.ToLower(filepath.Clean(resolved))
-		if seenPath[key] {
-			return fmt.Errorf("duplicate bundle path %q", b.Path)
-		}
-		seenPath[key] = true
-		b.Path = resolved
-		if b.BundleID != "" {
-			key = strings.ToLower(b.BundleID)
-			if seenID[key] {
-				return fmt.Errorf("duplicate bundle_id %q", b.BundleID)
-			}
-			seenID[key] = true
-		}
-		if b.HostHint != "" {
-			key = strings.ToLower(b.HostHint)
-			if seenHint[key] {
-				return fmt.Errorf("duplicate host_hint %q", b.HostHint)
-			}
-			seenHint[key] = true
-		}
+		seen.hint[key] = true
 	}
 	return nil
 }
@@ -293,11 +310,8 @@ func Analyze(ctx context.Context, opts Options) (Summary, error) {
 	if err != nil {
 		return Summary{}, err
 	}
-	for i, bundle := range manifest.Bundles {
-		info, statErr := operationStat(bundle.Path)
-		if statErr == nil && info.IsDir() && pathWithin(root, bundle.Path) {
-			return Summary{}, fmt.Errorf("workspace must not be inside bundles[%d].path", i)
-		}
+	if err := verifyWorkspaceNotInsideBundles(manifest, root); err != nil {
+		return Summary{}, err
 	}
 	if opts.Config.MaxBundleEntries == 0 {
 		opts.Config = config.Default()
@@ -315,11 +329,59 @@ func Analyze(ctx context.Context, opts Options) (Summary, error) {
 	}
 	defer logger.close()
 
+	prepared := prepareBundles(manifest, root)
+	hosts := runBundles(ctx, manifest, opts, prepared, logger)
+	summary := Summary{SchemaVersion: "sepia-operation-summary-v1", OperationID: manifest.OperationID, CreatedAtUTC: state.CreatedAtUTC, CompletedAtUTC: time.Now().UTC(), Workspace: root, Hosts: hosts,
+		Limitations: []string{"host_hint is an alias because app.Analyze has no host ID override; child event IDs and host IDs are preserved", "encoder_mode selected_only uses the deterministic fallback unless an encoder is configured outside this manifest"}}
+	summary.Errors = summaryErrors(hosts)
+	if ctx.Err() != nil {
+		summary.State = "CANCELLED_SAFE"
+		_ = writeSummary(root, summary)
+		return summary, ctx.Err()
+	}
+	if len(summary.Errors) > 0 && !manifest.Policy.ContinueOnError {
+		summary.State = "FAILED"
+		_ = writeSummary(root, summary)
+		return summary, errors.New(summary.Errors[0])
+	}
+	if err := consolidate(ctx, manifest, &summary); err != nil {
+		summary.State = "FAILED"
+		summary.Errors = append(summary.Errors, "global consolidation: "+err.Error())
+		_ = writeSummary(root, summary)
+		return summary, err
+	}
+	if len(summary.Errors) > 0 {
+		summary.State = "COMPLETE_WITH_ERRORS"
+	} else {
+		summary.State = "COMPLETE"
+	}
+	if err := writeSummary(root, summary); err != nil {
+		return summary, err
+	}
+	logger.write(Status{OperationID: manifest.OperationID, State: domain.JobComplete, Current: int64(summary.Events), Total: int64(summary.Events), Message: summary.State})
+	return summary, nil
+}
+
+func verifyWorkspaceNotInsideBundles(manifest Manifest, root string) error {
+	for i, bundle := range manifest.Bundles {
+		info, statErr := operationStat(bundle.Path)
+		if statErr == nil && info.IsDir() && pathWithin(root, bundle.Path) {
+			return fmt.Errorf("workspace must not be inside bundles[%d].path", i)
+		}
+	}
+	return nil
+}
+
+func prepareBundles(manifest Manifest, root string) []preparedBundle {
 	prepared := make([]preparedBundle, len(manifest.Bundles))
 	for i, bundle := range manifest.Bundles {
 		digest := sha256.Sum256([]byte(fmt.Sprintf("%d\x00%s\x00%s", i, bundle.BundleID, bundle.Path)))
 		prepared[i] = preparedBundle{Bundle: bundle, index: i, path: bundle.Path, child: filepath.Join(root, "hosts", fmt.Sprintf("host-%04d-%s", i+1, hex.EncodeToString(digest[:6])))}
 	}
+	return prepared
+}
+
+func runBundles(ctx context.Context, manifest Manifest, opts Options, prepared []preparedBundle, logger *statusLog) []HostSummary {
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	jobs := make(chan preparedBundle)
@@ -356,50 +418,33 @@ func Analyze(ctx context.Context, opts Options) (Summary, error) {
 	}
 	sort.Slice(hosts, func(i, j int) bool { return hosts[i].Index < hosts[j].Index })
 	if len(hosts) < len(prepared) {
-		seen := map[int]bool{}
-		for _, h := range hosts {
-			seen[h.Index] = true
-		}
-		for _, item := range prepared {
-			if !seen[item.index] {
-				hosts = append(hosts, HostSummary{Index: item.index, BundleID: item.BundleID, HostHint: item.HostHint, Path: item.path, Workspace: item.child, State: domain.JobCancelledSafe, Error: "not started: operation cancelled"})
-			}
-		}
-		sort.Slice(hosts, func(i, j int) bool { return hosts[i].Index < hosts[j].Index })
+		hosts = appendCancelledHosts(prepared, hosts)
 	}
-	summary := Summary{SchemaVersion: "sepia-operation-summary-v1", OperationID: manifest.OperationID, CreatedAtUTC: state.CreatedAtUTC, CompletedAtUTC: time.Now().UTC(), Workspace: root, Hosts: hosts,
-		Limitations: []string{"host_hint is an alias because app.Analyze has no host ID override; child event IDs and host IDs are preserved", "encoder_mode selected_only uses the deterministic fallback unless an encoder is configured outside this manifest"}}
+	return hosts
+}
+
+func appendCancelledHosts(prepared []preparedBundle, hosts []HostSummary) []HostSummary {
+	seen := map[int]bool{}
+	for _, h := range hosts {
+		seen[h.Index] = true
+	}
+	for _, item := range prepared {
+		if !seen[item.index] {
+			hosts = append(hosts, HostSummary{Index: item.index, BundleID: item.BundleID, HostHint: item.HostHint, Path: item.path, Workspace: item.child, State: domain.JobCancelledSafe, Error: "not started: operation cancelled"})
+		}
+	}
+	sort.Slice(hosts, func(i, j int) bool { return hosts[i].Index < hosts[j].Index })
+	return hosts
+}
+
+func summaryErrors(hosts []HostSummary) []string {
+	var errorsOut []string
 	for _, h := range hosts {
 		if h.Error != "" {
-			summary.Errors = append(summary.Errors, fmt.Sprintf("bundle[%d] %s: %s", h.Index, h.Path, h.Error))
+			errorsOut = append(errorsOut, fmt.Sprintf("bundle[%d] %s: %s", h.Index, h.Path, h.Error))
 		}
 	}
-	if ctx.Err() != nil {
-		summary.State = "CANCELLED_SAFE"
-		_ = writeSummary(root, summary)
-		return summary, ctx.Err()
-	}
-	if len(summary.Errors) > 0 && !manifest.Policy.ContinueOnError {
-		summary.State = "FAILED"
-		_ = writeSummary(root, summary)
-		return summary, errors.New(summary.Errors[0])
-	}
-	if err := consolidate(ctx, manifest, &summary); err != nil {
-		summary.State = "FAILED"
-		summary.Errors = append(summary.Errors, "global consolidation: "+err.Error())
-		_ = writeSummary(root, summary)
-		return summary, err
-	}
-	if len(summary.Errors) > 0 {
-		summary.State = "COMPLETE_WITH_ERRORS"
-	} else {
-		summary.State = "COMPLETE"
-	}
-	if err := writeSummary(root, summary); err != nil {
-		return summary, err
-	}
-	logger.write(Status{OperationID: manifest.OperationID, State: domain.JobComplete, Current: int64(summary.Events), Total: int64(summary.Events), Message: summary.State})
-	return summary, nil
+	return errorsOut
 }
 
 func initialize(root string, manifest Manifest) (operationState, error) {
@@ -511,40 +556,13 @@ type generationMarker struct {
 }
 
 func consolidate(ctx context.Context, manifest Manifest, summary *Summary) error {
-	var events []domain.EventRecord
-	coverageHosts := make([]any, 0)
-	errorsOut := append([]string(nil), summary.Errors...)
-	for _, host := range summary.Hosts {
-		if host.State != domain.JobComplete {
-			continue
-		}
-		child, err := app.LoadRecords[domain.EventRecord](host.Workspace, "events")
-		if err != nil {
-			return err
-		}
-		for i := range child {
-			child[i].OperationID = manifest.OperationID
-		}
-		events = append(events, child...)
-		var coverage any
-		if data, err := operationReadFile(filepath.Join(host.Workspace, "exports", "coverage.json")); err == nil && json.Unmarshal(data, &coverage) == nil {
-			coverageHosts = append(coverageHosts, map[string]any{"bundle_index": host.Index, "coverage": coverage})
-		}
-		childErrors, err := readExportErrors(filepath.Join(host.Workspace, "exports", "errors.jsonl"))
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-		for _, message := range childErrors {
-			errorsOut = append(errorsOut, fmt.Sprintf("bundle[%d]: %s", host.Index, message))
-		}
+	events, coverageHosts, errorsOut, err := collectHostData(manifest, summary)
+	if err != nil {
+		return err
 	}
 	timeline.Sort(events)
-	seen := map[string]bool{}
-	for _, event := range events {
-		if seen[event.EventID] {
-			return fmt.Errorf("duplicate global event_id %s", event.EventID)
-		}
-		seen[event.EventID] = true
+	if err := ensureUniqueEvents(events); err != nil {
+		return err
 	}
 	decisions, err := evaluateRules(ctx, events)
 	if err != nil {
@@ -568,19 +586,82 @@ func consolidate(ctx context.Context, manifest Manifest, summary *Summary) error
 	inputHash := hexDigest(inputBytes)
 	root := summary.Workspace
 	generation := filepath.Join(root, "global", "generations", inputHash)
-	if marker, err := readGeneration(generation); err == nil {
-		if marker.InputHash != inputHash {
-			return errors.New("global generation input mismatch")
-		}
-		if err := verifyGeneration(generation, marker); err != nil {
-			return err
-		}
-		summary.Generation = generation
-		summary.Events, summary.Decisions, summary.Episodes, summary.Insights = len(events), len(decisions), len(episodes), len(insights)
+	if reused, reuseErr := reuseGeneration(generation, inputHash, summary, events, decisions, episodes, insights); reuseErr != nil {
+		return reuseErr
+	} else if reused {
 		return loadGenerationExports(generation, summary)
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
 	}
+	return buildGeneration(manifest, summary, generation, inputHash, events, decisions, episodes, insights, coverageHosts, errorsOut)
+}
+
+// collectHostData aggregates every completed child's events, coverage export
+// and export errors, preserving host order for deterministic output.
+func collectHostData(manifest Manifest, summary *Summary) ([]domain.EventRecord, []any, []string, error) {
+	var events []domain.EventRecord
+	coverageHosts := make([]any, 0)
+	errorsOut := append([]string(nil), summary.Errors...)
+	for _, host := range summary.Hosts {
+		if host.State != domain.JobComplete {
+			continue
+		}
+		child, err := app.LoadRecords[domain.EventRecord](host.Workspace, "events")
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		for i := range child {
+			child[i].OperationID = manifest.OperationID
+		}
+		events = append(events, child...)
+		var coverage any
+		if data, err := operationReadFile(filepath.Join(host.Workspace, "exports", "coverage.json")); err == nil && json.Unmarshal(data, &coverage) == nil {
+			coverageHosts = append(coverageHosts, map[string]any{"bundle_index": host.Index, "coverage": coverage})
+		}
+		childErrors, err := readExportErrors(filepath.Join(host.Workspace, "exports", "errors.jsonl"))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, nil, nil, err
+		}
+		for _, message := range childErrors {
+			errorsOut = append(errorsOut, fmt.Sprintf("bundle[%d]: %s", host.Index, message))
+		}
+	}
+	return events, coverageHosts, errorsOut, nil
+}
+
+func ensureUniqueEvents(events []domain.EventRecord) error {
+	seen := map[string]bool{}
+	for _, event := range events {
+		if seen[event.EventID] {
+			return fmt.Errorf("duplicate global event_id %s", event.EventID)
+		}
+		seen[event.EventID] = true
+	}
+	return nil
+}
+
+// reuseGeneration loads an existing generation when its marker matches, or
+// reports that a fresh generation must be built.
+func reuseGeneration(generation, inputHash string, summary *Summary, events []domain.EventRecord, decisions []domain.FilterDecision, episodes []domain.EpisodeRecord, insights []domain.InsightRecord) (bool, error) {
+	marker, err := readGeneration(generation)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		return false, err
+	}
+	if marker.InputHash != inputHash {
+		return false, errors.New("global generation input mismatch")
+	}
+	if err := verifyGeneration(generation, marker); err != nil {
+		return false, err
+	}
+	summary.Generation = generation
+	summary.Events, summary.Decisions, summary.Episodes, summary.Insights = len(events), len(decisions), len(episodes), len(insights)
+	return true, nil
+}
+
+// buildGeneration writes a fresh immutable generation directory, verifiable
+// export artifacts and the generation marker, then atomically publishes it.
+func buildGeneration(manifest Manifest, summary *Summary, generation, inputHash string, events []domain.EventRecord, decisions []domain.FilterDecision, episodes []domain.EpisodeRecord, insights []domain.InsightRecord, coverageHosts []any, errorsOut []string) error {
 	parent := filepath.Dir(generation)
 	if err := operationMkdirAll(parent, 0o700); err != nil {
 		return err
@@ -591,15 +672,16 @@ func consolidate(ctx context.Context, manifest Manifest, summary *Summary) error
 	}
 	defer os.RemoveAll(temp)
 	files := map[string]string{}
+	var writeErr error
 	for name, value := range map[string]any{"events.jsonl": events, "decisions.jsonl": decisions, "episodes.jsonl": episodes, "insights.json": insights} {
 		path := filepath.Join(temp, name)
 		if strings.HasSuffix(name, ".jsonl") {
-			err = writeJSONL(path, value)
+			writeErr = writeJSONL(path, value)
 		} else {
-			err = operationWriteJSON(path, value, 0o600)
+			writeErr = operationWriteJSON(path, value, 0o600)
 		}
-		if err != nil {
-			return err
+		if writeErr != nil {
+			return writeErr
 		}
 		files[name], err = hashFile(path)
 		if err != nil {

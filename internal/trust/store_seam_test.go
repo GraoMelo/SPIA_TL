@@ -1,11 +1,14 @@
 package trust
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/armorking/sepia/internal/domain"
 )
 
 func TestWriteRecordAtomicErrors(t *testing.T) {
@@ -61,5 +64,26 @@ func TestObserveReadFailure(t *testing.T) {
 	tofuReadRecord = func(string) (Record, error) { return Record{}, errors.New("read") }
 	if _, err := (Store{Dir: t.TempDir()}).Observe("id", []byte("key")); err == nil {
 		t.Fatal("expected read error")
+	}
+}
+
+func TestObserveReReadAfterWriteLoss(t *testing.T) {
+	originalRead, originalWrite := tofuReadRecord, tofuWriteRecordAtomic
+	t.Cleanup(func() { tofuReadRecord, tofuWriteRecordAtomic = originalRead, originalWrite })
+	calls := 0
+	tofuReadRecord = func(string) (Record, error) {
+		calls++
+		if calls == 1 {
+			return Record{}, os.ErrNotExist
+		}
+		return Record{KeyID: "id", PublicKey: base64.StdEncoding.EncodeToString([]byte("key"))}, nil
+	}
+	tofuWriteRecordAtomic = func(string, Record) error { return errors.New("lost race") }
+	state, err := (Store{Dir: t.TempDir()}).Observe("id", []byte("key"))
+	if err != nil {
+		t.Fatalf("err=%v", err)
+	}
+	if state != domain.TrustTOFUTrusted {
+		t.Fatalf("state=%q", state)
 	}
 }

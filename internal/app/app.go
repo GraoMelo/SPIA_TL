@@ -476,101 +476,148 @@ func runParseAndNormalize(ctx context.Context, options AnalyzeOptions, layout wo
 	}
 	eventsInput := workspace.StableID("events", invOutputHash)
 	eventsMarker, markerErr := readStage(layout, "events", eventsInput)
-	var events []domain.EventRecord
-	var err error
+	selected := selectParseCandidates(options, validation.Inventory)
+	objects := make(map[string]string)
+	if markerErr != nil || options.YARAExecutable != "" {
+		var err error
+		objects, err = buildParseObjects(ctx, options, layout, cfg, validation, selected)
+		if err != nil {
+			return nil, selected, objects, eventsMarker, err
+		}
+	}
+	events, eventsMarker, err := loadOrParseEvents(ctx, options, layout, cfg, metadata, hostID, operationID, validation, eventsInput, eventsMarker, markerErr, objects, result, check, advance)
+	return events, selected, objects, eventsMarker, err
+}
+
+// selectParseCandidates keeps collected artifacts that have parser candidates or
+// qualify for YARA scanning, preserving inventory order.
+func selectParseCandidates(options AnalyzeOptions, inventory []domain.ArtifactRecord) []domain.ArtifactRecord {
 	selected := make([]domain.ArtifactRecord, 0)
-	for _, artifact := range validation.Inventory {
-		if artifact.Status == "collected" && (len(artifact.ParserCandidates) > 0 || (options.YARAExecutable != "" && yaraCandidate(artifact))) {
+	for _, artifact := range inventory {
+		if isParseCandidate(options, artifact) {
 			selected = append(selected, artifact)
 		}
 	}
-	objects := make(map[string]string)
-	if markerErr != nil || options.YARAExecutable != "" {
-		if validation.ManifestInfo.ToolName == "octopus-hammer" {
-			for _, artifact := range selected {
-				objects[artifact.ArtifactID] = artifact.TargetPath
-			}
-		} else {
-			objects, err = materializeBundle(ctx, options.BundlePath, validation.Root, filepath.Join(layout.Root, "objects"), cfg, selected)
-			if err != nil {
-				return nil, nil, nil, receipt.StageMarker{}, err
-			}
-		}
+	return selected
+}
+
+func isParseCandidate(options AnalyzeOptions, artifact domain.ArtifactRecord) bool {
+	if artifact.Status != "collected" {
+		return false
 	}
+	if len(artifact.ParserCandidates) > 0 {
+		return true
+	}
+	return options.YARAExecutable != "" && yaraCandidate(artifact)
+}
+
+// buildParseObjects maps each selected artifact to a readable object path,
+// either directly from the hammer layout or by materializing the bundle.
+func buildParseObjects(ctx context.Context, options AnalyzeOptions, layout workspace.Layout, cfg config.Config, validation bundle.Result, selected []domain.ArtifactRecord) (map[string]string, error) {
+	if validation.ManifestInfo.ToolName == "octopus-hammer" {
+		objects := make(map[string]string, len(selected))
+		for _, artifact := range selected {
+			objects[artifact.ArtifactID] = artifact.TargetPath
+		}
+		return objects, nil
+	}
+	return materializeBundle(ctx, options.BundlePath, validation.Root, filepath.Join(layout.Root, "objects"), cfg, selected)
+}
+
+// loadOrParseEvents serves committed events from the durable stage marker or
+// runs the parse + normalize pipeline when the stage has not been produced.
+func loadOrParseEvents(ctx context.Context, options AnalyzeOptions, layout workspace.Layout, cfg config.Config, metadata workspace.Metadata, hostID, operationID string, validation bundle.Result, eventsInput string, eventsMarker receipt.StageMarker, markerErr error, objects map[string]string, result *AnalyzeResult, check func(string, int) error, advance func(domain.JobState, string) error) ([]domain.EventRecord, receipt.StageMarker, error) {
 	if markerErr == nil {
-		events, err = loadMarkedRecords[domain.EventRecord](layout, eventsMarker)
+		events, err := loadMarkedRecords[domain.EventRecord](layout, eventsMarker)
 		if err == nil {
 			result.Warnings = append(result.Warnings, eventsMarker.Warnings...)
 		}
-	} else if !errors.Is(markerErr, os.ErrNotExist) {
-		err = markerErr
-	} else {
-		rawEvents := make([]parser.RawEvent, 0, len(validation.Inventory))
-		for i, artifact := range validation.Inventory {
-			if err := check("during_parse", i); err != nil {
-				return nil, nil, nil, receipt.StageMarker{}, err
-			}
-			if artifact.Metadata != nil {
-				_ = parseMetadata(ctx, artifact, func(raw parser.RawEvent) error {
+		return events, eventsMarker, err
+	}
+	if !errors.Is(markerErr, os.ErrNotExist) {
+		return nil, receipt.StageMarker{}, markerErr
+	}
+	rawEvents, err := parseRawEvents(ctx, options, validation, objects, result, check)
+	if err != nil {
+		return nil, receipt.StageMarker{}, err
+	}
+	if err := advance(domain.JobNormalizing, "normalizing events"); err != nil {
+		return nil, receipt.StageMarker{}, err
+	}
+	events, err := normalizeRawEvents(ctx, operationID, hostID, validation, rawEvents, check)
+	if err != nil {
+		return nil, receipt.StageMarker{}, err
+	}
+	events, eventsMarker, err = ensureRecords(layout, cfg, metadata, hostID, "events", eventsInput, events, result.Warnings)
+	return events, eventsMarker, err
+}
+
+// parseRawEvents runs every artifact through its parser candidates, collecting
+// raw events and recording parser warnings in encounter order.
+func parseRawEvents(ctx context.Context, options AnalyzeOptions, validation bundle.Result, objects map[string]string, result *AnalyzeResult, check func(string, int) error) ([]parser.RawEvent, error) {
+	rawEvents := make([]parser.RawEvent, 0, len(validation.Inventory))
+	for i, artifact := range validation.Inventory {
+		if err := check("during_parse", i); err != nil {
+			return nil, err
+		}
+		if artifact.Metadata != nil {
+			_ = parseMetadata(ctx, artifact, func(raw parser.RawEvent) error {
+				rawEvents = append(rawEvents, raw)
+				return nil
+			})
+		}
+		objectPath, ok := objects[artifact.ArtifactID]
+		if ok {
+			for _, parserID := range artifact.ParserCandidates {
+				implementation := parserForID(parserID)
+				if implementation == nil {
+					continue
+				}
+				file, openErr := openFile(objectPath)
+				if openErr != nil {
+					return nil, openErr
+				}
+				parseErr := implementation.Parse(ctx, file, artifact.ArtifactID, func(raw parser.RawEvent) error {
+					raw.SourceSHA256 = artifact.SHA256
+					raw.VerificationState = artifact.VerificationState
 					rawEvents = append(rawEvents, raw)
 					return nil
 				})
-			}
-			objectPath, ok := objects[artifact.ArtifactID]
-			if ok {
-				for _, parserID := range artifact.ParserCandidates {
-					implementation := parserForID(parserID)
-					if implementation == nil {
+				_ = file.Close()
+				if parseErr != nil {
+					var coverage *parser.CoverageError
+					if errors.As(parseErr, &coverage) {
+						result.Warnings = append(result.Warnings, fmt.Sprintf("%s: %v", artifact.OriginalPath, parseErr))
 						continue
 					}
-					file, openErr := openFile(objectPath)
-					if openErr != nil {
-						return nil, nil, nil, receipt.StageMarker{}, openErr
-					}
-					parseErr := implementation.Parse(ctx, file, artifact.ArtifactID, func(raw parser.RawEvent) error {
-						raw.SourceSHA256 = artifact.SHA256
-						raw.VerificationState = artifact.VerificationState
-						rawEvents = append(rawEvents, raw)
-						return nil
-					})
-					_ = file.Close()
-					if parseErr != nil {
-						var coverage *parser.CoverageError
-						if errors.As(parseErr, &coverage) {
-							result.Warnings = append(result.Warnings, fmt.Sprintf("%s: %v", artifact.OriginalPath, parseErr))
-							continue
-						}
-						result.Warnings = append(result.Warnings, fmt.Sprintf("parser %s on %s: %v", parserID, artifact.OriginalPath, parseErr))
-					}
+					result.Warnings = append(result.Warnings, fmt.Sprintf("parser %s on %s: %v", parserID, artifact.OriginalPath, parseErr))
 				}
 			}
-			if i%1000 == 0 {
-				emitProgress(options.Progress, Progress{Stage: domain.JobParsing, Current: int64(i), Total: int64(len(validation.Inventory)), Message: "parsing artifacts"})
-			}
 		}
-
-		if err := advance(domain.JobNormalizing, "normalizing events"); err != nil {
-			return nil, nil, nil, receipt.StageMarker{}, err
-		}
-		events = make([]domain.EventRecord, 0, len(rawEvents))
-		normalizationContext := normalize.Context{OperationID: operationID, BundleID: validation.ManifestInfo.BundleID, HostID: hostID}
-		for i, raw := range rawEvents {
-			if err := check("during_normalization", i); err != nil {
-				return nil, nil, nil, receipt.StageMarker{}, err
-			}
-			event, err := normalizeEvent(ctx, normalizationContext, raw)
-			if err != nil {
-				return nil, nil, nil, receipt.StageMarker{}, err
-			}
-			events = append(events, event)
-		}
-		timeline.Sort(events)
-		events, eventsMarker, err = ensureRecords(layout, cfg, metadata, hostID, "events", eventsInput, events, result.Warnings)
-		if err != nil {
-			return nil, nil, nil, receipt.StageMarker{}, err
+		if i%1000 == 0 {
+			emitProgress(options.Progress, Progress{Stage: domain.JobParsing, Current: int64(i), Total: int64(len(validation.Inventory)), Message: "parsing artifacts"})
 		}
 	}
-	return events, selected, objects, eventsMarker, err
+	return rawEvents, nil
+}
+
+// normalizeRawEvents converts raw events into durable records, sorted for
+// deterministic global ordering.
+func normalizeRawEvents(ctx context.Context, operationID, hostID string, validation bundle.Result, rawEvents []parser.RawEvent, check func(string, int) error) ([]domain.EventRecord, error) {
+	events := make([]domain.EventRecord, 0, len(rawEvents))
+	normalizationContext := normalize.Context{OperationID: operationID, BundleID: validation.ManifestInfo.BundleID, HostID: hostID}
+	for i, raw := range rawEvents {
+		if err := check("during_normalization", i); err != nil {
+			return nil, err
+		}
+		event, err := normalizeEvent(ctx, normalizationContext, raw)
+		if err != nil {
+			return nil, err
+		}
+		events = append(events, event)
+	}
+	timeline.Sort(events)
+	return events, nil
 }
 
 func persistReceipt(layout workspace.Layout, record domain.ReceiptRecord) error {

@@ -1,0 +1,54 @@
+{
+  "schema": 1,
+  "models": [
+    {
+      "model_id": "deterministic",
+      "model_sha256": "in-process",
+      "dim": 384,
+      "type": "embedding",
+      "license": "internal",
+      "role": "ci",
+      "accepted": true
+    },
+    {
+      "model_id": "sepia-embed-mini",
+      "model_sha256": "0d12e8bf7590facb95219e5470c20fb85617ab09831630dbbbd4d32e671b4fe0",
+      "dim": 384,
+      "type": "sentence_embedding",
+      "license": "Apache-2.0",
+      "role": "hot",
+      "bytes": 78000073,
+      "accepted": false,
+      "reason": "throughput 111.7 chunks/s on Ryzen 5 PRO 3500U (AVX2) vs 800 target; avx512_vnni quant on AVX2 CPU"
+    },
+    {
+      "model_id": "sepia-ner",
+      "model_sha256": "60c7ef3dd210f2e86a19f35027ffff629a74914875aa995e28452293cd69f1ef",
+      "dim": 0,
+      "type": "token_classification",
+      "license": "MIT",
+      "role": "ner",
+      "bytes": 486171063,
+      "accepted": false,
+      "reason": "built; throughput not probed this session"
+    },
+    {
+      "model_id": "sepia-embed-multi",
+      "model_sha256": "",
+      "dim": 1024,
+      "type": "embedding",
+      "license": "MIT",
+      "role": "structural",
+      "accepted": false
+    },
+    {
+      "model_id": "sepia-doctype",
+      "model_sha256": "",
+      "dim": 0,
+      "type": "sequence_classification",
+      "license": "Apache-2.0",
+      "role": "doctype",
+      "accepted": false
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "task": "T13",
+  "status": "done",
+  "commit": "uncommitted",
+  "gates": {"build": true, "vet": true, "test": true, "coverage": true, "crap": true},
+  "coverage": {
+    "github.com/armorking/sepia/internal/bundle": 1.0,
+    "github.com/armorking/sepia/internal/operation": 1.0,
+    "github.com/armorking/sepia/internal/app": 1.0,
+    "github.com/armorking/sepia/cmd/sepia-bench": 0.906
+  },
+  "crap": {"max": 42.0, "critical": 0, "attention": 1},
+  "artifacts": ["reports/crap-report.md", "reports/crap-report.csv", "reports/coverage-floor.json"],
+  "notes": "Gate PASS at 60.0. 0 critical, 1 attention (platform.SameFile, unix build-tag, uncovered on Windows). All 6 inherited attention functions refactored with identical observable behavior: bundle.scanArchive CC35->18, bundle.Validate CC31->11, operation.Analyze CC34->16, operation.validateManifest CC31->12, operation.consolidate CC30->8, app.runParseAndNormalize CC30->5. cmd/sepia-bench ramGB CC8->4 (CRAP 38.1->6) by extracting the pure /proc/meminfo parser into parseMeminfoRAMGB (CC5, fully covered); coverfloor raised the sepia-bench floor 0.8856 -> 0.9055.",
+  "deviations": [
+    "platform.SameFile in internal/platform/path_unix.go remains uncovered on Windows builds (build-tag-specific, CRAP 42 < 60). Explicitly skipped per task instructions; a unit test would not build here.",
+    "Did not run scripts/crap.sh (it installs gocyclo over the network). Installed gocyclo once, then ran the analysis directly; the gate result (0 critical, 1 attention) is from the real tool.",
+    "ramGB CRAP could not drop below 30 by tests alone on Windows because the /proc/meminfo branches are dead code on non-linux builds (coverage capped at ~22.2% at CC 8). Achieved the goal by extracting the meminfo parse into a pure tested helper (CC 4), behavior-preserving.",
+    "Characterization tests added in refactor_char_test.go (bundle/operation/app) and ramgb_test.go (cmd/sepia-bench); existing suites already characterized most messages and were reused."
+  ]
+}

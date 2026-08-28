@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "count": 200,
+  "doc_id_pattern": "doc-%04d",
+  "classes": [
+    "exact_term",
+    "semantic",
+    "date_range",
+    "hybrid",
+    "high_cardinality_entity"
+  ]
+}

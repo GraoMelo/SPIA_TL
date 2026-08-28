@@ -1,0 +1,26 @@
+{
+  "task": "T14",
+  "status": "blocked",
+  "commit": "13eb8a5f1f54a8d2e59f2d2197364c3c281aca0f",
+  "gates": {"build": true, "vet": true, "test": true, "coverage": true, "crap": true},
+  "coverage": {},
+  "crap": {"max": 8.0, "critical": 0, "attention": 1},
+  "artifacts": [
+    "dist/sepia_windows_amd64.exe",
+    "dist/sepia_linux_amd64",
+    "dist/sepia-bench_windows_amd64.exe",
+    "dist/sepia-bench_linux_amd64",
+    "dist/SHA256SUMS",
+    "reports/models.json",
+    "docs/ADR-001-encoderfile.md",
+    "docs/ADR-002-arm-selection.md"
+  ],
+  "notes": "Version bumped to 0.3.0. CGO=0 -trimpath binaries built for windows+linux (cli + bench). Reproducible build verified (two builds, identical SHA-256). SHA256SUMS written. models.json complete with real SHA-256 for sepia-embed-mini and sepia-ner. All gates pass: build/vet/test/coverage/CRAP(0 critical)/race.",
+  "deviations": [
+    "NOT committed, tagged, or pushed — harness and opencode policy forbid commit/push without explicit request.",
+    "Release not published; CI on GitHub ubuntu/windows runners not observed (local-only verification).",
+    "ADR-002 remains 'pending measurements': no 3x2x3 real bench on corpus-a, so no arm selection.",
+    "models.json does not include SHA-256 for sepia-embed-multi/sepia-doctype (never built).",
+    "sepia-embed-mini rejected for prod throughput (111.7 chunks/s on AVX2 CPU); CLI still resolves deterministic embedder for CI."
+  ]
+}

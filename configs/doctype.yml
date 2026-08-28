@@ -1,0 +1,6 @@
+encoderfile:
+  name: sepia-doctype
+  version: "0.1.0"
+  path: ./models/doctype
+  model_type: sequence_classification
+  output_path: ./build/sepia-doctype.encoderfile

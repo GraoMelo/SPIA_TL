@@ -1,0 +1,36 @@
+{
+  "task": "T07",
+  "status": "done",
+  "commit": "13eb8a5f1f54a8d2e59f2d2197364c3c281aca0f",
+  "gates": {
+    "build": true,
+    "vet": true,
+    "test": true,
+    "coverage": true,
+    "crap": true
+  },
+  "coverage": {
+    "internal/index/lance": 0.968
+  },
+  "crap": {
+    "max": 6.0,
+    "critical": 0,
+    "attention": 0
+  },
+  "artifacts": [
+    "internal/index/lance",
+    "internal/index/fuse.go",
+    "sidecar/sepia-index/proto/index.proto",
+    "scripts/sidecar-lance.sh",
+    "scripts/sidecar-lance.ps1",
+    "reports/coverage-floor.json"
+  ],
+  "notes": "Lance index.Store over indexConn (fake in-process sidecar). FuseRRF lives in package index (exported, k=60, ties by chunk_id). ErrSidecarDown is index.ErrSidecarDown. Upsert streams batches of 1000. Open kills orphan sidecar.pid; Close is idempotent. No CGO, no Docker, no gRPC module. Unit tests use fakeConn; zero external binary.",
+  "deviations": [
+    "No generated gRPC client and no google.golang.org/grpc dependency; thin indexConn matches proto/index.proto.",
+    "sidecar/sepia-index has proto contract only; Rust/Python sidecar not implemented.",
+    "scripts/sidecar-lance.{sh,ps1} are stubs that print not-implemented and exit 1.",
+    "sepia-bench arm-a run and reports/bench/arm-a/*.json not produced (no real sidecar).",
+    "Uncommitted (explicit do-not-commit)."
+  ]
+}

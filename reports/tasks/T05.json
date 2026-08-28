@@ -1,0 +1,22 @@
+{
+  "task": "T05",
+  "status": "done",
+  "commit": "13eb8a5f1f54a8d2e59f2d2197364c3c281aca0f",
+  "gates": {"build": true, "vet": true, "test": true, "coverage": true, "crap": true},
+  "coverage": {
+    "internal/timeline": 0.95,
+    "internal/timeline/dateparse": 0.886
+  },
+  "crap": {"max": 13.2, "critical": 0, "attention": 0},
+  "artifacts": [
+    "reports/crap-t05.md",
+    "reports/crap-t05.csv",
+    "internal/timeline/query_bench_test.go"
+  ],
+  "notes": "Kept existing Sort/Merge on domain.EventRecord. Added dateparse rule table, eventTypeRules with named matchers, Extract, Query/Buckets. Query 5M synthetic events, 30-day window, Limit 1000: ~12.2 ms/op mean (n=20) on Ryzen 5 PRO 3500U, under p95<50ms. Provenance.YearInferred added as omitempty. Not committed.",
+  "deviations": [
+    "corpus-b not present in the repo; --rules-only verified synthetically via TestRulesOnlyExcludesModelEvents.",
+    "Did not change catfish-merkle-file-v2 or CONTRACTS.md schema_version; YearInferred is omitempty on Provenance.",
+    "p95 recorded as benchmark mean 12.2ms over 20 runs rather than a formal percentile histogram."
+  ]
+}

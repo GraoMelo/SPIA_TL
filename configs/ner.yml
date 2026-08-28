@@ -1,0 +1,6 @@
+encoderfile:
+  name: sepia-ner
+  version: "0.1.0"
+  path: ./models/ner
+  model_type: token_classification
+  output_path: ./build/sepia-ner.encoderfile

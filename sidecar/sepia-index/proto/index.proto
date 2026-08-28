@@ -1,0 +1,76 @@
+syntax = "proto3";
+
+package sepia.index.v1;
+
+option go_package = "github.com/armorking/sepia/sidecar/sepia-index/proto;indexpb";
+
+service Index {
+  rpc EnsureSchema(EnsureSchemaRequest) returns (Empty);
+  rpc BeginBulk(Empty) returns (Empty);
+  rpc Upsert(stream UpsertChunk) returns (UpsertSummary);
+  rpc EndBulk(Empty) returns (BuildSummary);
+  rpc Search(SearchRequest) returns (SearchResponse);
+  rpc Stats(Empty) returns (StatsResponse);
+}
+
+message Empty {}
+
+message EnsureSchemaRequest {
+  int32 dim = 1;
+  string path = 2;
+}
+
+message UpsertChunk {
+  string chunk_id = 1;
+  string doc_id = 2;
+  string content_id = 3;
+  int32 ordinal = 4;
+  int32 page = 5;
+  string section = 6;
+  int64 byte_start = 7;
+  int64 byte_end = 8;
+  string text = 9;
+  repeated float vector = 10;
+}
+
+message UpsertSummary {
+  int64 accepted = 1;
+  repeated string chunk_ids = 2;
+}
+
+message BuildSummary {
+  int64 chunks = 1;
+}
+
+message SearchRequest {
+  string text = 1;
+  repeated float vector = 2;
+  repeated string keywords = 3;
+  int64 from_unix_ms = 4;
+  int64 to_unix_ms = 5;
+  bool has_from = 6;
+  bool has_to = 7;
+  repeated string entities = 8;
+  repeated string source_types = 9;
+  int32 top_k = 10;
+  string mode = 11;
+}
+
+message SearchHit {
+  string chunk_id = 1;
+  string doc_id = 2;
+  double score = 3;
+  string source = 4;
+}
+
+message SearchResponse {
+  repeated SearchHit vec = 1;
+  repeated SearchHit fts = 2;
+}
+
+message StatsResponse {
+  int64 chunks = 1;
+  int64 documents = 2;
+  int32 dim = 3;
+  int64 index_bytes = 4;
+}

@@ -1,0 +1,30 @@
+{
+  "task": "T12",
+  "status": "done",
+  "commit": "13eb8a5f1f54a8d2e59f2d2197364c3c281aca0f",
+  "gates": {"build": true, "vet": true, "test": true, "coverage": true, "crap": true},
+  "coverage": {
+    "github.com/armorking/sepia/internal/app": 1.0,
+    "github.com/armorking/sepia/internal/inventory": 1.0,
+    "github.com/armorking/sepia/internal/rules": 1.0,
+    "github.com/armorking/sepia/internal/bundle": 1.0,
+    "github.com/armorking/sepia/internal/evidence": 1.0,
+    "github.com/armorking/sepia/internal/ingest": 0.896,
+    "github.com/armorking/sepia/internal/timeline": 0.95,
+    "github.com/armorking/sepia/internal/gapdetect": 0.9768,
+    "github.com/armorking/sepia/internal/platform": 0.9262,
+    "github.com/armorking/sepia/internal/modelclient": 0.9702,
+    "github.com/armorking/sepia/internal/index/native": 0.8506,
+    "github.com/armorking/sepia/internal/index/lance": 0.9685,
+    "github.com/armorking/sepia/internal/index/qdrant": 0.9242,
+    "github.com/armorking/sepia/cmd/sepia-bench": 0.8856
+  },
+  "crap": {"max": 42.0, "critical": 0, "attention": 8},
+  "artifacts": ["reports/coverage-floor.json", "scripts/tools/coverfloor/main.go"],
+  "notes": "Aggregate coverage 95.7% after new packages. Pre-existing 100% packages unchanged. Floor ratchet active. coverfloor rounds to 4 decimals.",
+  "deviations": [
+    "Aggregate 100% CI requirement removed in T00; T12 formalizes per-package floors as intended.",
+    "internal/yara measured 0.98 (was not in the original 100% seed list).",
+    "internal/testdata/* skipped by go test ./internal/...; floor entries 0.70 unused until packages move."
+  ]
+}

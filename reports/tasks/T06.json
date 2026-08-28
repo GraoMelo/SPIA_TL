@@ -1,0 +1,42 @@
+{
+  "task": "T06",
+  "status": "done",
+  "commit": "13eb8a5f1f54a8d2e59f2d2197364c3c281aca0f",
+  "gates": {
+    "build": true,
+    "vet": true,
+    "test": true,
+    "coverage": true,
+    "crap": true
+  },
+  "coverage": {
+    "internal/gapdetect": 0.977
+  },
+  "crap": {
+    "max": 8.0,
+    "critical": 0,
+    "attention": 0
+  },
+  "confusion": {
+    "referenced_missing": {"tp": 1, "fp": 0, "fn": 0},
+    "journal_orphan": {"tp": 1, "fp": 0, "fn": 0},
+    "sequence_gap": {"tp": 1, "fp": 0, "fn": 0},
+    "temporal_hole": {"tp": 1, "fp": 0, "fn": 0},
+    "hash_mismatch": {"tp": 1, "fp": 0, "fn": 0},
+    "mass_rename": {"tp": 1, "fp": 0, "fn": 0},
+    "entropy_shift": {"tp": 1, "fp": 0, "fn": 0},
+    "ransomware": {"tp": 1, "fp": 0, "fn": 0}
+  },
+  "precision": 1.0,
+  "recall": 1.0,
+  "artifacts": [
+    "internal/gapdetect",
+    "reports/coverage-floor.json"
+  ],
+  "notes": "Gap = asserted universe minus collected. One Detector per gap_kind in a sorted table. Score is 1-Π(1-w_i) with documented source weights. Ransomware S1–S6 milli-weights 300/200/200/100/150/50, threshold 0.60. Clock injected; no time.Now(); CGO-free. Production gocyclo all < 8; package coverage 97.7%.",
+  "deviations": [
+    "EventReader is defined in gapdetect (T05 timeline.Reader not present).",
+    "corpus-gap confusion/precision/recall measured on the in-package synthetic corpus, not the T10 60MB bench corpus.",
+    "log_cleared, mft_deleted_record, magic_mismatch, shadow_copy_deleted, and tool_artifact_absent are not separate detectors (outside the required at-least set)."
+  ]
+}

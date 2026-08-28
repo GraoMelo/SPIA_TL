@@ -1,0 +1,36 @@
+{
+  "status": "measured",
+  "date": "2026-08-28",
+  "hardware": {
+    "cpu": "AMD Ryzen 5 PRO 3500U w/ Radeon Vega Mobile Gfx",
+    "isa": ["avx2"],
+    "missing_isa": ["avx512f", "avx512_vnni"],
+    "os": "wsl2 ubuntu 26.04",
+    "encoderfile_commit": "32d72d9",
+    "encoderfile_version": "0.7.1"
+  },
+  "windows_route": "R1 confirmed: PowerShell Invoke-WebRequest http://localhost:8080/health -> 200 OK against WSL sidecar",
+  "risk": "chunks_per_sec 111.7 << 800 target at batch 128. Quantization used avx512_vnni on AVX2-only CPU (fallback). AVX2 re-quant aborted. MiniLM hot-queue target not met on this hardware with this quant.",
+  "chunks_per_sec_max": 111.7,
+  "dim": 384,
+  "metrics": [
+    {"batch": 1, "reps": 30, "p50_ms": 37.42, "p95_ms": 67.56, "p99_ms": 77.37, "chunks_per_sec": 26.7},
+    {"batch": 8, "reps": 30, "p50_ms": 175.48, "p95_ms": 234.82, "p99_ms": 246.82, "chunks_per_sec": 45.6},
+    {"batch": 32, "reps": 30, "p50_ms": 435.83, "p95_ms": 604.54, "p99_ms": 646.65, "chunks_per_sec": 73.4},
+    {"batch": 64, "reps": 30, "p50_ms": 818.22, "p95_ms": 1007.51, "p99_ms": 1064.24, "chunks_per_sec": 78.2},
+    {"batch": 128, "reps": 30, "p50_ms": 1145.65, "p95_ms": 1301.25, "p99_ms": 1455.04, "chunks_per_sec": 111.7}
+  ],
+  "encoderfiles": {
+    "embedder_sha256": "0d12e8bf7590facb95219e5470c20fb85617ab09831630dbbbd4d32e671b4fe0",
+    "ner_sha256": "60c7ef3dd210f2e86a19f35027ffff629a74914875aa995e28452293cd69f1ef",
+    "embedder_bytes": 78000073,
+    "ner_bytes": 486171063
+  },
+  "toolchain": {
+    "rustc": "1.93.1",
+    "cargo": "1.93.1",
+    "protoc": "3.21.12",
+    "python": "3.14.4",
+    "encoderfile_commit": "32d72d9"
+  }
+}

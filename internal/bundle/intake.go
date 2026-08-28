@@ -81,20 +81,9 @@ func Validate(ctx context.Context, archivePath string, cfg config.Config, option
 		Custody:    ComponentValidation{State: StateUnknown},
 		Trust:      domain.TrustUnknown,
 	}
-	if !strings.HasSuffix(strings.ToLower(archivePath), ".tar.zst") {
-		result.Package = ComponentValidation{State: StateUnsupported, Detail: "expected .tar.zst"}
-		return result, errors.New("unsupported bundle format: expected .tar.zst")
+	if err := inspectArchivePackage(archivePath, &result); err != nil {
+		return result, err
 	}
-	info, err := bundleStat(archivePath)
-	if err != nil {
-		result.Package = ComponentValidation{State: StateInvalid, Detail: err.Error()}
-		return result, fmt.Errorf("inspect bundle: %w", err)
-	}
-	if !info.Mode().IsRegular() || info.Size() == 0 {
-		result.Package = ComponentValidation{State: StateInvalid, Detail: "bundle is not a non-empty regular file"}
-		return result, errors.New(result.Package.Detail)
-	}
-
 	expectedHash, err := externalExpectedHash(archivePath, options)
 	if err != nil {
 		result.Package = ComponentValidation{State: StateInvalid, Detail: err.Error()}
@@ -114,41 +103,14 @@ func Validate(ctx context.Context, archivePath string, cfg config.Config, option
 	}
 	result.Package = ComponentValidation{State: StateVerified}
 
-	manifestBytes := pass.metadata["octopus_manifest.json"]
-	manifestHash := pass.metadata["octopus_manifest.sha256"]
-	if manifestBytes == nil || manifestHash == nil {
-		result.Manifest = ComponentValidation{State: StateMissing, Detail: "manifest or manifest SHA-256 sidecar missing"}
-		return result, errors.New(result.Manifest.Detail)
-	}
-	canonical, err := Canonicalize(manifestBytes)
+	manifest, canonical, err := verifyManifest(pass, &result)
 	if err != nil {
-		result.Manifest = ComponentValidation{State: StateInvalid, Detail: err.Error()}
-		return result, fmt.Errorf("canonicalize Octopus manifest: %w", err)
-	}
-	wantManifestHash, err := parseGNUHash(manifestHash, "octopus_manifest.json")
-	if err != nil {
-		result.Manifest = ComponentValidation{State: StateInvalid, Detail: err.Error()}
-		return result, fmt.Errorf("parse manifest SHA-256: %w", err)
-	}
-	canonicalSum := sha256.Sum256(canonical)
-	if wantManifestHash != hex.EncodeToString(canonicalSum[:]) {
-		result.Manifest = ComponentValidation{State: StateInvalid, Detail: "canonical manifest SHA-256 mismatch"}
-		return result, errors.New(result.Manifest.Detail)
-	}
-	manifest, err := decodeManifest(manifestBytes)
-	if err != nil {
-		result.Manifest = ComponentValidation{State: StateInvalid, Detail: err.Error()}
-		return result, fmt.Errorf("decode Octopus manifest: %w", err)
+		return result, err
 	}
 	schema := manifest.SchemaVersion
 	if schema == "" {
 		schema = manifest.Schema
 	}
-	if schema != ManifestSchemaVersion {
-		result.Manifest = ComponentValidation{State: StateUnsupported, Detail: fmt.Sprintf("schema %q", schema)}
-		return result, fmt.Errorf("unsupported Octopus manifest schema %q", schema)
-	}
-	result.Manifest = ComponentValidation{State: StateVerified}
 	if manifest.BundleID == "" {
 		manifest.BundleID = manifest.OctopusBundleID
 	}
@@ -164,15 +126,88 @@ func Validate(ctx context.Context, archivePath string, cfg config.Config, option
 	if err := validatePayloads(ctx, archivePath, cfg, pass, manifest, &result); err != nil {
 		return result, err
 	}
+	evaluateCollectionStatus(manifest, &result)
+	evaluateCustody(pass, manifest, &result)
+	return result, nil
+}
+
+// inspectArchivePackage performs the external format and file-shape checks that
+// gate Octopus Core v1 intake.
+func inspectArchivePackage(archivePath string, result *Result) error {
+	if !strings.HasSuffix(strings.ToLower(archivePath), ".tar.zst") {
+		result.Package = ComponentValidation{State: StateUnsupported, Detail: "expected .tar.zst"}
+		return errors.New("unsupported bundle format: expected .tar.zst")
+	}
+	info, err := bundleStat(archivePath)
+	if err != nil {
+		result.Package = ComponentValidation{State: StateInvalid, Detail: err.Error()}
+		return fmt.Errorf("inspect bundle: %w", err)
+	}
+	if !info.Mode().IsRegular() || info.Size() == 0 {
+		result.Package = ComponentValidation{State: StateInvalid, Detail: "bundle is not a non-empty regular file"}
+		return errors.New(result.Package.Detail)
+	}
+	return nil
+}
+
+// verifyManifest validates the canonical manifest SHA-256 sidecar, schema and
+// decodes the manifest, returning the canonical bytes used by signature checks.
+func verifyManifest(pass firstPass, result *Result) (Manifest, []byte, error) {
+	manifestBytes := pass.metadata["octopus_manifest.json"]
+	manifestHash := pass.metadata["octopus_manifest.sha256"]
+	if manifestBytes == nil || manifestHash == nil {
+		result.Manifest = ComponentValidation{State: StateMissing, Detail: "manifest or manifest SHA-256 sidecar missing"}
+		return Manifest{}, nil, errors.New(result.Manifest.Detail)
+	}
+	canonical, err := Canonicalize(manifestBytes)
+	if err != nil {
+		result.Manifest = ComponentValidation{State: StateInvalid, Detail: err.Error()}
+		return Manifest{}, nil, fmt.Errorf("canonicalize Octopus manifest: %w", err)
+	}
+	wantManifestHash, err := parseGNUHash(manifestHash, "octopus_manifest.json")
+	if err != nil {
+		result.Manifest = ComponentValidation{State: StateInvalid, Detail: err.Error()}
+		return Manifest{}, nil, fmt.Errorf("parse manifest SHA-256: %w", err)
+	}
+	canonicalSum := sha256.Sum256(canonical)
+	if wantManifestHash != hex.EncodeToString(canonicalSum[:]) {
+		result.Manifest = ComponentValidation{State: StateInvalid, Detail: "canonical manifest SHA-256 mismatch"}
+		return Manifest{}, nil, errors.New(result.Manifest.Detail)
+	}
+	manifest, err := decodeManifest(manifestBytes)
+	if err != nil {
+		result.Manifest = ComponentValidation{State: StateInvalid, Detail: err.Error()}
+		return Manifest{}, nil, fmt.Errorf("decode Octopus manifest: %w", err)
+	}
+	schema := manifest.SchemaVersion
+	if schema == "" {
+		schema = manifest.Schema
+	}
+	if schema != ManifestSchemaVersion {
+		result.Manifest = ComponentValidation{State: StateUnsupported, Detail: fmt.Sprintf("schema %q", schema)}
+		return Manifest{}, nil, fmt.Errorf("unsupported Octopus manifest schema %q", schema)
+	}
+	result.Manifest = ComponentValidation{State: StateVerified}
+	return manifest, canonical, nil
+}
+
+func evaluateCollectionStatus(manifest Manifest, result *Result) {
 	if manifest.CollectionSummary.ErrorCount > 0 {
 		result.Collection = ComponentValidation{State: StatePartial, Detail: fmt.Sprintf("%d collection errors", manifest.CollectionSummary.ErrorCount)}
 	} else if manifest.CollectionSummary.PartialCount > 0 {
 		result.Collection = ComponentValidation{State: StatePartial, Detail: fmt.Sprintf("%d of %d tasks partial", manifest.CollectionSummary.PartialCount, manifest.CollectionSummary.TaskCount)}
-	} else if manifest.Collection.Status == "" || strings.EqualFold(manifest.Collection.Status, "completed") || strings.EqualFold(manifest.Collection.Status, "complete") {
+	} else if collectionStatusCompleted(manifest.Collection.Status) {
 		result.Collection = ComponentValidation{State: StateVerified}
 	} else {
 		result.Collection = ComponentValidation{State: StateInvalid, Detail: manifest.Collection.Status}
 	}
+}
+
+func collectionStatusCompleted(status string) bool {
+	return status == "" || strings.EqualFold(status, "completed") || strings.EqualFold(status, "complete")
+}
+
+func evaluateCustody(pass firstPass, manifest Manifest, result *Result) {
 	if custody := pass.metadata["chain_of_custody.json"]; custody != nil {
 		var record struct {
 			CaseID   string         `json:"case_id"`
@@ -188,7 +223,6 @@ func Validate(ctx context.Context, archivePath string, cfg config.Config, option
 	} else {
 		result.Custody = ComponentValidation{State: StateMissing}
 	}
-	return result, nil
 }
 
 func scanArchive(ctx context.Context, archivePath string, cfg config.Config) (firstPass, error) {
@@ -227,54 +261,14 @@ func scanArchive(ctx context.Context, archivePath string, cfg config.Config) (fi
 		if err != nil {
 			return firstPass{}, err
 		}
-		if header.Typeflag != tar.TypeReg && header.Typeflag != tar.TypeRegA && header.Typeflag != tar.TypeDir {
-			return firstPass{}, fmt.Errorf("special TAR entry %q has type %d", name, header.Typeflag)
+		if err := registerArchiveEntry(&result, header, name, cfg, &expanded); err != nil {
+			return firstPass{}, err
 		}
-		if _, exists := result.entries[name]; exists {
-			return firstPass{}, fmt.Errorf("duplicate TAR path %q", name)
-		}
-		root := strings.Split(name, "/")[0]
-		if result.root == "" {
-			result.root = root
-		}
-		if result.root != root {
-			return firstPass{}, fmt.Errorf("multiple TAR roots %q and %q", result.root, root)
-		}
-		folded := strings.ToLower(name)
-		result.collisions[folded] = append(result.collisions[folded], name)
-		result.entries[name] = archiveEntry{Name: name, Size: header.Size}
 		if header.Typeflag == tar.TypeDir {
 			continue
 		}
-		if header.Size < 0 || (cfg.MaxSinglePayloadBytes >= 0 && header.Size > cfg.MaxSinglePayloadBytes) {
-			return firstPass{}, fmt.Errorf("TAR entry %q exceeds payload size limit", name)
-		}
-		if header.Size > int64(^uint64(0)>>1)-expanded {
-			return firstPass{}, errors.New("expanded size overflow")
-		}
-		expanded += header.Size
-		base := strings.ToLower(path.Base(name))
-		if limitFor, collect := metadataLimits[base]; collect {
-			limit := limitFor(cfg)
-			if limit >= 0 && header.Size > limit {
-				return firstPass{}, fmt.Errorf("metadata %q exceeds limit", name)
-			}
-			data, err := bundleReadAll(io.LimitReader(tarReader, header.Size+1))
-			if err != nil {
-				return firstPass{}, fmt.Errorf("read metadata %q: %w", name, err)
-			}
-			if int64(len(data)) != header.Size {
-				return firstPass{}, fmt.Errorf("truncated metadata %q", name)
-			}
-			if _, exists := result.metadata[base]; exists {
-				return firstPass{}, fmt.Errorf("duplicate metadata %q", base)
-			}
-			result.metadata[base] = data
-		} else if copied, err := bundleCopy(io.Discard, tarReader); err != nil || copied != header.Size {
-			if err == nil {
-				err = io.ErrUnexpectedEOF
-			}
-			return firstPass{}, fmt.Errorf("read TAR entry %q: %w", name, err)
+		if err := consumeEntryContents(tarReader, &result, header, name, cfg); err != nil {
+			return firstPass{}, err
 		}
 	}
 	if result.root == "" {
@@ -289,6 +283,69 @@ func scanArchive(ctx context.Context, archivePath string, cfg config.Config) (fi
 	result.sha256 = hex.EncodeToString(hasher.Sum(nil))
 	result.count = count
 	return result, nil
+}
+
+// registerArchiveEntry validates one TAR header against the first-pass rules and
+// records it, advancing the accumulated expanded payload size.
+func registerArchiveEntry(result *firstPass, header *tar.Header, name string, cfg config.Config, expanded *int64) error {
+	if header.Typeflag != tar.TypeReg && header.Typeflag != tar.TypeRegA && header.Typeflag != tar.TypeDir {
+		return fmt.Errorf("special TAR entry %q has type %d", name, header.Typeflag)
+	}
+	if _, exists := result.entries[name]; exists {
+		return fmt.Errorf("duplicate TAR path %q", name)
+	}
+	root := strings.Split(name, "/")[0]
+	if result.root == "" {
+		result.root = root
+	}
+	if result.root != root {
+		return fmt.Errorf("multiple TAR roots %q and %q", result.root, root)
+	}
+	folded := strings.ToLower(name)
+	result.collisions[folded] = append(result.collisions[folded], name)
+	result.entries[name] = archiveEntry{Name: name, Size: header.Size}
+	if header.Typeflag == tar.TypeDir {
+		return nil
+	}
+	if header.Size < 0 || (cfg.MaxSinglePayloadBytes >= 0 && header.Size > cfg.MaxSinglePayloadBytes) {
+		return fmt.Errorf("TAR entry %q exceeds payload size limit", name)
+	}
+	if header.Size > int64(^uint64(0)>>1)-*expanded {
+		return errors.New("expanded size overflow")
+	}
+	*expanded += header.Size
+	return nil
+}
+
+// consumeEntryContents drains the body of a non-directory TAR entry, either
+// capturing it as metadata or discarding it after a size-verified copy.
+func consumeEntryContents(tarReader *tar.Reader, result *firstPass, header *tar.Header, name string, cfg config.Config) error {
+	base := strings.ToLower(path.Base(name))
+	if limitFor, collect := metadataLimits[base]; collect {
+		limit := limitFor(cfg)
+		if limit >= 0 && header.Size > limit {
+			return fmt.Errorf("metadata %q exceeds limit", name)
+		}
+		data, err := bundleReadAll(io.LimitReader(tarReader, header.Size+1))
+		if err != nil {
+			return fmt.Errorf("read metadata %q: %w", name, err)
+		}
+		if int64(len(data)) != header.Size {
+			return fmt.Errorf("truncated metadata %q", name)
+		}
+		if _, exists := result.metadata[base]; exists {
+			return fmt.Errorf("duplicate metadata %q", base)
+		}
+		result.metadata[base] = data
+		return nil
+	}
+	if copied, err := bundleCopy(io.Discard, tarReader); err != nil || copied != header.Size {
+		if err == nil {
+			err = io.ErrUnexpectedEOF
+		}
+		return fmt.Errorf("read TAR entry %q: %w", name, err)
+	}
+	return nil
 }
 
 type wantedPayload struct {

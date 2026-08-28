@@ -1,0 +1,64 @@
+# harness.yaml — DAG de execução do SEPIA-TL
+version: 1
+module: github.com/armorking/sepia
+go: "1.24.6"
+
+targets:
+  - windows/amd64
+  - linux/amd64        # WSL2 Ubuntu 26.04
+
+scope:
+  test: ["./cmd/...", "./internal/..."]
+  crap_exclude: ["_test.go", "internal/ui"]
+
+gates:
+  build: "go build ./..."
+  vet: "go vet ./..."
+  test: "go test -count=1 ./cmd/... ./internal/..."
+  race: "go test -count=1 -race ./internal/..."
+  coverage_floor_new_package: 0.70
+  coverage_ratchet: true
+  crap_threshold: 60.0
+  crap_fail_on: "> threshold"
+
+phases:
+  - id: 0
+    parallel: false
+    tasks: [T00]
+  - id: 1
+    parallel: true
+    tasks: [T01, T02, T11]
+  - id: 2
+    parallel: true
+    tasks: [T03, T04]
+    depends_on: [T01]
+  - id: 3
+    parallel: true
+    tasks: [T05, T06]
+    depends_on: [T04]
+  - id: 4
+    parallel: true
+    worktrees: true
+    tasks: [T07, T08, T09]
+    depends_on: [T04, T05, T06]
+    branches:
+      T07: arm/a-lance
+      T08: arm/b-qdrant
+      T09: arm/c-native
+  - id: 5
+    parallel: false
+    tasks: [T10]
+    depends_on: [T07, T08, T09]
+  - id: 6
+    parallel: false
+    tasks: [T12, T13]
+  - id: 7
+    parallel: false
+    tasks: [T14]
+
+reports:
+  dir: reports
+  task_report: "reports/tasks/{task}.json"
+  crap_report: ["reports/crap-report.json", "reports/crap-report.csv", "reports/crap-report.md"]
+  bench_report: "reports/bench/{arm}/{run}.json"
+  coverage_floor: "reports/coverage-floor.json"

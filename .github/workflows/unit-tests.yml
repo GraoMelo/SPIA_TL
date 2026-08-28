@@ -11,7 +11,11 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -26,27 +30,28 @@ jobs:
         run: go mod download
 
       - name: Run unit tests
-        run: go test -count=1 ./...
+        run: go test -count=1 ./cmd/... ./internal/...
 
       - name: Run vet
         run: go vet ./...
 
       - name: Validate schemas and examples
+        shell: bash
         run: sh ./scripts/test.sh
 
-      - name: Generate coverage
-        run: |
-          go test -count=1 -coverprofile=coverage_cov -covermode=atomic ./cmd/... ./internal/...
-          go tool cover -html=coverage_cov -o coverage.html
-          total=$(go tool cover -func=coverage_cov | awk '/total:/ {gsub(/%/, "", $NF); print $NF}')
-          echo "Total coverage: ${total}%"
-          test "${total}" = "100.0"
+      - name: Race detector
+        if: runner.os != 'Windows'
+        run: go test -count=1 -race ./internal/...
 
-      - name: Upload coverage report
+      - name: Coverage floor
+        shell: bash
+        run: sh ./scripts/coverage.sh
+
+      - name: Upload coverage floor
         uses: actions/upload-artifact@v4
         with:
-          name: coverage-report
-          path: coverage.html
+          name: coverage-floor-${{ matrix.os }}
+          path: reports/coverage-floor.json
 
   crap:
     runs-on: ubuntu-latest

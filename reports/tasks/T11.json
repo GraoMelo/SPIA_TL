@@ -1,0 +1,16 @@
+{
+  "task": "T11",
+  "status": "done",
+  "commit": "13eb8a5f1f54a8d2e59f2d2197364c3c281aca0f",
+  "gates": {"build": true, "vet": true, "test": true, "coverage": true, "crap": true},
+  "coverage": {"internal/platform": 0.9262},
+  "crap": {"max": 8.8, "critical": 0, "attention": 0},
+  "artifacts": ["docs/portability.md", "scripts/verify-portability.sh", "scripts/verify-portability.ps1", "cmd/sepia-bench/dump.go"],
+  "notes": "Parity confirmed: sepia-bench dump-chunks on corpus-mini (seed 42) yields identical chunk_id set on Windows native and WSL2 Linux — 376 chunks, sha256 3ae7af2455aa55bae25dff1730725ea9af4fea8c6076f11ae2b80eabb5d21ca3. R1 encoderfile loopback confirmed: PowerShell -> WSL /health = 200 OK. Reproducible CGO=0 build confirmed (two builds, identical SHA-256).",
+  "deviations": [
+    "Did not rewrite .github/workflows/unit-tests.yml; matrix ubuntu+windows already present from T00.",
+    "TestIngestParityHash remains a t.Skip integration placeholder; real parity verified end-to-end via dump-chunks (not the skipped unit test).",
+    "ADDED cmd/sepia-bench dump-chunks command to enable cross-platform parity (orig. task expected sepia ingest, which does not exist).",
+    "Windows race detector skipped inside gate.ps1 only when gcc is absent (CI windows runner); local machine has gcc absent."
+  ]
+}

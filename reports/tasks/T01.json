@@ -1,0 +1,28 @@
+{
+  "task": "T01",
+  "status": "done",
+  "commit": "13eb8a5f1f54a8d2e59f2d2197364c3c281aca0f",
+  "interop": "unverified",
+  "gates": {
+    "build": true,
+    "vet": true,
+    "test": true,
+    "coverage": true,
+    "crap": true
+  },
+  "coverage": {
+    "internal/bundle": 1.0
+  },
+  "crap": {
+    "max": 7.0,
+    "critical": 0,
+    "attention": 0
+  },
+  "artifacts": [
+    "internal/bundle/testdata/merkle-vectors.json",
+    "reports/crap-report.md",
+    "scripts/interop-needlefish.sh"
+  ],
+  "notes": "Empty tree Root([]) = SHA256(\"\") = e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855. Needlefish binary absent; scripts/interop-needlefish.sh exits 77. New merkle functions max CRAP 7.0 (writeMerkleJSON). Octopus Canonicalize unchanged.",
+  "deviations": []
+}

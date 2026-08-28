@@ -1,0 +1,7 @@
+encoderfile:
+  name: sepia-embed-multi
+  version: "0.1.0"
+  path: ./models/embed-multi
+  model_type: embedding
+  output_path: ./build/sepia-embed-multi.encoderfile
+  transform: "return lp_normalize(output)"

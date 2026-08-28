@@ -1,0 +1,38 @@
+{
+  "task": "T03",
+  "status": "done",
+  "commit": "13eb8a5f1f54a8d2e59f2d2197364c3c281aca0f",
+  "gates": {
+    "build": true,
+    "vet": true,
+    "test": true,
+    "coverage": true,
+    "crap": true
+  },
+  "coverage": {
+    "internal/modelclient": 0.97
+  },
+  "crap": {
+    "max": 12.0,
+    "critical": 0,
+    "attention": 0
+  },
+  "artifacts": [
+    "internal/modelclient/registry.go",
+    "configs/embed-mini.yml",
+    "configs/embed-multi.yml",
+    "configs/ner.yml",
+    "configs/doctype.yml",
+    "reports/models/baseline.json",
+    "reports/models/quantization.json",
+    "reports/models/matryoshka.csv",
+    "reports/models/decision.md"
+  ],
+  "notes": "Ordered registry model_id → dim/sha256/type/endpoint. Dim vs health and on-disk SHA fail-closed. No models downloaded. Coverage 97%. Not committed.",
+  "deviations": [
+    "No .encoderfile artifacts; registry SHA-256 unset until T02 WSL build.",
+    "reports/models/* are honest stubs with null metrics; no fake recall claiming success.",
+    "decision.md is intent-only (sepia-embed-mini INT8); production winner pending T02 probe — DoD 'números, não adjetivos' not met.",
+    "No configuration accepted against the 3 pp recall rule because none were measured."
+  ]
+}

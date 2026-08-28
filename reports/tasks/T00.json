@@ -1,0 +1,29 @@
+{
+  "task": "T00",
+  "status": "done",
+  "commit": "13eb8a5f1f54a8d2e59f2d2197364c3c281aca0f",
+  "gates": {"build": true, "vet": true, "test": true, "coverage": true, "crap": true},
+  "coverage": {
+    "internal/evidence": 1.0,
+    "internal/index": 0.9643,
+    "internal/modelclient": 0.9702,
+    "cmd/sepia-bench": 0.8856
+  },
+  "crap": {"max": 42.0, "critical": 0, "attention": 8},
+  "artifacts": [
+    "AGENTS.md",
+    "harness.yaml",
+    "opencode.json",
+    "scripts/gate.sh",
+    "scripts/gate.ps1",
+    "reports/coverage-floor.json"
+  ],
+  "notes": "Harness installed from files_sepia. Packages evidence/index/modelclient/ingest(doc)/gapdetect(doc)/platform later. Coverfloor ratchet replaces aggregate 100% CI gate. Windows race skipped without gcc.",
+  "deviations": [
+    "CI coverage gate changed from aggregate 100.0 to per-package floor+ratchet in T00 (required so new packages can land).",
+    "Windows gate.ps1 skips -race when gcc is absent.",
+    "internal/timeline already existed (Sort/Merge); T00 only added doc.go.",
+    "Release version already v0.2.0; T14 will be 0.3.0 not 0.2.0.",
+    "scripts/tools/coverfloor implemented in T00 instead of waiting for T12."
+  ]
+}

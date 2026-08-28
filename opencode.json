@@ -1,0 +1,48 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "instructions": [
+    "AGENTS.md",
+    "docs/CONTRACTS.md",
+    "docs/ADR-001-encoderfile.md",
+    "docs/BENCHMARK-PROTOCOL.md",
+    "docs/tasks/*.md"
+  ],
+  "agent": {
+    "architect": {
+      "mode": "primary",
+      "description": "Decompoe tarefas, congela contratos e escreve ADRs. Nao implementa.",
+      "temperature": 0.2,
+      "permission": { "edit": "ask", "bash": "ask" }
+    },
+    "builder": {
+      "mode": "primary",
+      "description": "Implementa uma tarefa Txx ate o DoD, incluindo testes e report.",
+      "temperature": 0.1,
+      "permission": { "edit": "allow", "bash": "allow" }
+    },
+    "tester": {
+      "mode": "subagent",
+      "description": "Escreve e corrige testes unitarios ate o piso de cobertura do pacote.",
+      "temperature": 0.1,
+      "permission": { "edit": "allow", "bash": "allow" }
+    },
+    "refactorer": {
+      "mode": "subagent",
+      "description": "Reduz CC das funcoes reprovadas no gate CRAP sem alterar comportamento observavel.",
+      "temperature": 0.1,
+      "permission": { "edit": "allow", "bash": "allow" }
+    },
+    "benchmarker": {
+      "mode": "subagent",
+      "description": "Executa o protocolo de benchmark dos arms e consolida reports/bench.",
+      "temperature": 0.0,
+      "permission": { "edit": "allow", "bash": "allow" }
+    },
+    "reviewer": {
+      "mode": "subagent",
+      "description": "Audita diretivas do AGENTS.md e o DoD da tarefa. Nao edita codigo.",
+      "temperature": 0.1,
+      "permission": { "edit": "deny", "bash": "allow" }
+    }
+  }
+}

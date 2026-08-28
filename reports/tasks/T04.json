@@ -1,0 +1,25 @@
+{
+  "task": "T04",
+  "status": "done",
+  "commit": "13eb8a5f1f54a8d2e59f2d2197364c3c281aca0f",
+  "gates": {
+    "build": true,
+    "vet": true,
+    "test": true,
+    "coverage": true,
+    "crap": true
+  },
+  "coverage": {
+    "internal/ingest": 0.896
+  },
+  "crap": {
+    "max": 10.0,
+    "critical": 0,
+    "attention": 0
+  },
+  "artifacts": [
+    "internal/ingest/"
+  ],
+  "notes": "Level-1 doc_id dedup: 50% hit on identical byte copies (1 parse, 2 SourcePaths). Level-2 content_id dedup: 25% hit on CSV fixture (2/8 chunks reused, 1 Embed call). Hash streams 1MiB before parse. Slow budget defers, does not fail. Resume converges on chunk_id set after 10 cancel points.",
+  "deviations": []
+}

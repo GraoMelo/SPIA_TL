@@ -1,0 +1,22 @@
+{
+  "status": "not_run",
+  "reason": "INT8 export and bench not run; T02 WSL toolchain pending",
+  "accept": {
+    "recall_at_10_max_drop_pp": 3,
+    "p95_max_fraction_of_baseline": 0.6
+  },
+  "candidates": [
+    {
+      "model_id": "sepia-embed-mini",
+      "quantization": "int8",
+      "intent": true,
+      "accepted": false,
+      "encoderfile_bytes": null,
+      "encoderfile_sha256": null,
+      "chunks_per_sec": null,
+      "latency_p95_ms": null,
+      "recall_at_10": null,
+      "recall_at_10_delta_pp": null
+    }
+  ]
+}

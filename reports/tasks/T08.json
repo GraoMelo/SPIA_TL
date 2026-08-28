@@ -1,0 +1,37 @@
+{
+  "task": "T08",
+  "status": "done",
+  "commit": "13eb8a5f1f54a8d2e59f2d2197364c3c281aca0f",
+  "gates": {
+    "build": true,
+    "vet": true,
+    "test": true,
+    "coverage": true,
+    "crap": true
+  },
+  "coverage": {
+    "internal/index/qdrant": 0.924
+  },
+  "crap": {
+    "max": 9.4,
+    "critical": 0,
+    "attention": 0
+  },
+  "artifacts": [
+    "internal/index/qdrant/",
+    "deploy/qdrant/docker-compose.yml",
+    "deploy/qdrant/config.yaml",
+    "scripts/qdrant-up.sh",
+    "scripts/qdrant-up.ps1",
+    "reports/bench/arm-b/bulk.json",
+    "reports/coverage-floor.json"
+  ],
+  "notes": "Qdrant index.Store over loopback HTTP. Dim from modelclient registry. Payload indexes before upsert. BeginBulk sets hnsw m=0; EndBulk restores m, wait=true flush, polls until green. Batch upsert 256–1024 with workers, wait=false while bulk. Retry 429/5xx only. filters.go is pure Query→Filter. Search is dense + keyword/payload filter (MiniLM asymmetry declared). Bind 127.0.0.1 only. Package coverage 92.4%, max CC 9, CGO-free, httptest only. Not committed.",
+  "deviations": [
+    "HTTP REST client instead of github.com/qdrant/go-client; no extra module, CGO-free, httptest.",
+    "No gRPC fake; unit tests are HTTP-only as specified for zero Docker.",
+    "reports/bench/arm-b/bulk.json is not_measured: (a)/(b)/(c) throughput needs a live Qdrant (T10).",
+    "Docker Desktop/WSL2 I/O cost not measured (zero Docker in this gate).",
+    "Repo-wide go build ./... currently fails in cmd/sepia-bench (missing io) and internal/index/native (unused fmt); out of T08 scope. qdrant package build/vet/test/race pass."
+  ]
+}

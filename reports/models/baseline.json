@@ -1,0 +1,35 @@
+{
+  "status": "not_run",
+  "reason": "measurements not run; T02 WSL encoderfile probe pending",
+  "precision": "fp32",
+  "seq_len": 512,
+  "golden_set": "T10 §4 200 pairs — not collected",
+  "models": {
+    "sepia-embed-mini": {
+      "base": "sentence-transformers/all-MiniLM-L6-v2",
+      "dim": 384,
+      "recall_at_10": null,
+      "mrr_at_10": null,
+      "latency_p95_ms": null
+    },
+    "sepia-embed-multi": {
+      "base": "BAAI/bge-m3",
+      "dim": 1024,
+      "recall_at_10": null,
+      "mrr_at_10": null,
+      "latency_p95_ms": null
+    },
+    "sepia-ner": {
+      "base": "dslim/bert-base-NER",
+      "precision": null,
+      "recall": null,
+      "latency_p95_ms": null
+    },
+    "sepia-doctype": {
+      "base": "distilbert-base-uncased (fine-tune pending)",
+      "labels": null,
+      "accuracy": null,
+      "latency_p95_ms": null
+    }
+  }
+}

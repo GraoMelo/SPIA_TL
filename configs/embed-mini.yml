@@ -1,0 +1,8 @@
+encoderfile:
+  name: sepia-embed-mini
+  version: "0.1.0"
+  path: ./models/embed-mini-int8
+  model_type: sentence_embedding
+  output_path: ./build/sepia-embed-mini.encoderfile
+  transform:
+    path: ./transforms/embed-mini.lua
