@@ -153,10 +153,36 @@ func buildPoints(chunks []evidence.Chunk, vecs [][]float32) ([]point, error) {
 				"chunk_id":   c.ChunkID,
 				"doc_id":     c.DocID,
 				"content_id": c.ContentID,
+				"text":       c.Text,
+				"tokens":     tokenize(c.Text),
 			},
 		}
 	}
 	return out, nil
+}
+
+func tokenize(s string) []string {
+	var out []string
+	var cur []rune
+	flush := func() {
+		if len(cur) > 0 {
+			out = append(out, string(cur))
+			cur = cur[:0]
+		}
+	}
+	for _, r := range s {
+		if isTokenRune(r) {
+			cur = append(cur, r)
+			continue
+		}
+		flush()
+	}
+	flush()
+	return out
+}
+
+func isTokenRune(r rune) bool {
+	return (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_'
 }
 
 func splitPoints(points []point, size int) [][]point {

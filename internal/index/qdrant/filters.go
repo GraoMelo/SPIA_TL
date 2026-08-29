@@ -92,11 +92,15 @@ func appendKeywords(f *Filter, keywords []string) {
 		if kw == "" {
 			continue
 		}
-		if strings.HasPrefix(kw, "-") && len(kw) > 1 {
-			f.MustNot = append(f.MustNot, *matchValue("text", kw[1:]))
+		toks := tokenize(kw)
+		if len(toks) == 0 {
 			continue
 		}
-		f.Should = append(f.Should, *matchValue("text", kw))
+		if strings.HasPrefix(kw, "-") && len(kw) > 1 {
+			f.MustNot = append(f.MustNot, *matchAny("tokens", toks))
+			continue
+		}
+		f.Should = append(f.Should, *matchAny("tokens", toks))
 	}
 }
 

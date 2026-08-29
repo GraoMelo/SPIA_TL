@@ -20,7 +20,7 @@
     "github.com/armorking/sepia/internal/index": 0.9642857142857143,
     "github.com/armorking/sepia/internal/index/lance": 0.9003,
     "github.com/armorking/sepia/internal/index/native": 0.8525,
-    "github.com/armorking/sepia/internal/index/qdrant": 0.9284,
+    "github.com/armorking/sepia/internal/index/qdrant": 0.929,
     "github.com/armorking/sepia/internal/ingest": 0.896,
     "github.com/armorking/sepia/internal/insight": 1,
     "github.com/armorking/sepia/internal/inventory": 1,

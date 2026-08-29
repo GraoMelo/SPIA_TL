@@ -67,24 +67,24 @@ func TestFilterTranslationTable(t *testing.T) {
 		{
 			name: "15 one keyword should",
 			q:    index.Query{Keywords: []string{"CVE-2026-1"}},
-			want: &Filter{Should: []Condition{*matchValue("text", "CVE-2026-1")}},
+			want: &Filter{Should: []Condition{*matchAny("tokens", []string{"CVE", "2026", "1"})}},
 		},
 		{
 			name: "16 two keywords should",
 			q:    index.Query{Keywords: []string{"alpha", "beta"}},
-			want: &Filter{Should: []Condition{*matchValue("text", "alpha"), *matchValue("text", "beta")}},
+			want: &Filter{Should: []Condition{*matchValue("tokens", "alpha"), *matchValue("tokens", "beta")}},
 		},
 		{
 			name: "17 minus keyword must_not",
 			q:    index.Query{Keywords: []string{"-noise"}},
-			want: &Filter{MustNot: []Condition{*matchValue("text", "noise")}},
+			want: &Filter{MustNot: []Condition{*matchValue("tokens", "noise")}},
 		},
 		{
 			name: "18 mixed should and must_not",
 			q:    index.Query{Keywords: []string{"keep", "-drop"}},
 			want: &Filter{
-				Should:  []Condition{*matchValue("text", "keep")},
-				MustNot: []Condition{*matchValue("text", "drop")},
+				Should:  []Condition{*matchValue("tokens", "keep")},
+				MustNot: []Condition{*matchValue("tokens", "drop")},
 			},
 		},
 		{
@@ -106,7 +106,7 @@ func TestFilterTranslationTable(t *testing.T) {
 			q:    index.Query{From: &from, Keywords: []string{"token"}},
 			want: &Filter{
 				Must:   []Condition{{Key: "event_date_start", Range: &Range{Gte: &fromMs}}},
-				Should: []Condition{*matchValue("text", "token")},
+				Should: []Condition{*matchValue("tokens", "token")},
 			},
 		},
 		{
@@ -114,7 +114,7 @@ func TestFilterTranslationTable(t *testing.T) {
 			q:    index.Query{Entities: []string{"alice"}, Keywords: []string{"-spam"}},
 			want: &Filter{
 				Must:    []Condition{*matchValue("entities", "alice")},
-				MustNot: []Condition{*matchValue("text", "spam")},
+				MustNot: []Condition{*matchValue("tokens", "spam")},
 			},
 		},
 		{
@@ -125,14 +125,14 @@ func TestFilterTranslationTable(t *testing.T) {
 			},
 			want: &Filter{
 				Must:    []Condition{*matchValue("source_type", "log")},
-				Should:  []Condition{*matchValue("text", "login")},
-				MustNot: []Condition{*matchValue("text", "debug")},
+				Should:  []Condition{*matchValue("tokens", "login")},
+				MustNot: []Condition{*matchValue("tokens", "debug")},
 			},
 		},
 		{
 			name: "23 empty keyword skipped",
 			q:    index.Query{Keywords: []string{"", "keep", ""}},
-			want: &Filter{Should: []Condition{*matchValue("text", "keep")}},
+			want: &Filter{Should: []Condition{*matchValue("tokens", "keep")}},
 		},
 		{
 			name:  "24 cardinality overflow postfilter",
