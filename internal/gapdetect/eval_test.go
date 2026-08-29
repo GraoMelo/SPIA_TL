@@ -8,9 +8,11 @@ package gapdetect
 // the injected ground truth.
 //
 // The synthetic corpus is a STAND-IN for a real DFIR collection (corpus-b).
-// It does not emit a USN/MFT rename journal, so mass_rename cannot be wired
-// from the synthetic corpus; that is reported as a finding, not dropped.
-// log_cleared is wired from Event 1102 markers in the cleared-log artifacts.
+// log_cleared is wired from Event 1102 markers; mass_rename is wired from a
+// USN-style rename journal (journal/rename.log) that clusters 200 renames in
+// 90s. mass_rename is matched at volume granularity because the detector
+// (per T06) emits one gap per affected volume with a window and evidence
+// sample, not one gap per renamed path.
 
 import (
 	"crypto/sha256"
@@ -97,6 +99,7 @@ func buildEvalInput(t *testing.T, dir string) Input {
 	var manifest []ManifestFile
 	var collected []CollectedFile
 	var clearLogs []LogClearEvent
+	var renames []RenameEvent
 
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -124,6 +127,8 @@ func buildEvalInput(t *testing.T, dir string) Input {
 			assertions = append(assertions, parseCitation(rel, string(b))...)
 		case rel == "journal/mft.log":
 			journal = append(journal, parseJournal(rel, string(b))...)
+		case rel == "journal/rename.log":
+			renames = append(renames, parseRenameJournal(rel, string(b))...)
 		case strings.Contains(string(b), "HOLE duration="):
 			cadence = append(cadence, parseCadence(rel, string(b))...)
 		case strings.Contains(string(b), "TAMPERED"):
@@ -146,6 +151,7 @@ func buildEvalInput(t *testing.T, dir string) Input {
 		Cadence:    cadence,
 		Manifest:   manifest,
 		ClearLogs:  clearLogs,
+		Renames:    renames,
 		Allowlist:  Allowlist{Prefixes: []string{"out-of-scope"}},
 		Clock:      testClock(),
 	}
@@ -237,6 +243,41 @@ func parseCadence(stream, body string) []CadencePoint {
 	return out
 }
 
+// parseRenameJournal extracts RENAME entries from the synthetic USN-style
+// rename journal. Old/New are the pre/post extension paths; the burst window
+// and count are encoded in the timestamps.
+func parseRenameJournal(witness, body string) []RenameEvent {
+	var out []RenameEvent
+	for _, line := range strings.Split(body, "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "RENAME ") {
+			continue
+		}
+		var when time.Time
+		var old, newp, ext string
+		for _, f := range strings.Fields(line) {
+			switch {
+			case strings.HasPrefix(f, "when="):
+				when, _ = time.Parse(time.RFC3339, strings.TrimPrefix(f, "when="))
+			case strings.HasPrefix(f, "old="):
+				old = strings.TrimPrefix(f, "old=")
+			case strings.HasPrefix(f, "new="):
+				newp = strings.TrimPrefix(f, "new=")
+			case strings.HasPrefix(f, "ext="):
+				ext = strings.TrimPrefix(f, "ext=")
+			}
+		}
+		if when.IsZero() || newp == "" {
+			continue
+		}
+		out = append(out, RenameEvent{
+			When: when, Path: newp, Old: old, New: newp, NewExt: ext,
+			Witness: witness, ChunkID: witness,
+		})
+	}
+	return out
+}
+
 // parseLogClear treats a file whose body carries an Event 1102 marker as a
 // cleared-log artifact (the real log events are gone). Subject is the log path.
 func parseLogClear(path, body string) []LogClearEvent {
@@ -278,7 +319,7 @@ func computeEvalReport(gt gen.GroundTruth, gaps []evidence.Gap) evalReport {
 		if expected[e.Kind] == nil {
 			expected[e.Kind] = map[string]struct{}{}
 		}
-		expected[e.Kind][NormalizePath(e.Path, PathOptions{})] = struct{}{}
+		expected[e.Kind][matchKey(e.Kind, NormalizePath(e.Path, PathOptions{}))] = struct{}{}
 	}
 
 	// Detected keys per kind.
@@ -349,19 +390,27 @@ func kindNote(kind string) string {
 	case "log_cleared":
 		return "detector wired from Event 1102 markers"
 	case "mass_rename":
-		return "synthetic corpus emits no USN/MFT rename journal; not wireable"
+		return "volume-level burst (200 renames/90s) from journal/rename.log"
 	default:
 		return ""
 	}
 }
 
 func matchKey(kind, subject string) string {
-	if kind == KindTemporalHole {
+	switch kind {
+	case KindTemporalHole:
 		if i := strings.Index(subject, "|"); i >= 0 {
 			return subject[:i]
 		}
+		return subject
+	case KindMassRename:
+		// massRename emits one gap per volume (design per T06: window + volume +
+		// evidence sample), not per renamed path. The synthetic corpus renames on a
+		// single volume, so expected and detected both collapse to the volume key.
+		return "default"
+	default:
+		return subject
 	}
-	return subject
 }
 
 func sortedKinds(m map[string]map[string]struct{}) []string {

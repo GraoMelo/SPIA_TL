@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 )
 
 type Expect struct {
@@ -171,14 +172,22 @@ func injectLogCleared(root string, seed int64, paths []string) ([]Expect, error)
 	return out, nil
 }
 
-func injectMassRename(root string, _ int64, paths []string) ([]Expect, error) {
+func injectMassRename(root string, seed int64, paths []string) ([]Expect, error) {
 	out := make([]Expect, 0, len(paths))
-	for _, rel := range paths {
+	var b strings.Builder
+	base := time.Unix(1_700_000_000+seed, 0).UTC()
+	for i, rel := range paths {
 		next := rel + ".encrypted"
 		if err := os.Rename(join(root, rel), join(root, next)); err != nil {
 			return nil, err
 		}
+		// Cluster all renames within 90s so the mass_rename burst is detected.
+		when := base.Add(time.Duration(i%90) * time.Second)
+		fmt.Fprintf(&b, "RENAME when=%s old=%s new=%s ext=encrypted\n", when.Format(time.RFC3339), rel, next)
 		out = append(out, Expect{Kind: "mass_rename", Path: next, Original: rel})
+	}
+	if err := writeFile(join(root, "journal/rename.log"), b.String(), base); err != nil {
+		return nil, err
 	}
 	return out, nil
 }
