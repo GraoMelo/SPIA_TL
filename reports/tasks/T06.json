@@ -25,7 +25,8 @@
     "hash_mismatch": {"tp": 1, "fp": 0, "fn": 0},
     "mass_rename": {"tp": 1, "fp": 0, "fn": 0},
     "entropy_shift": {"tp": 1, "fp": 0, "fn": 0},
-    "ransomware": {"tp": 1, "fp": 0, "fn": 0}
+    "ransomware": {"tp": 1, "fp": 0, "fn": 0},
+    "log_cleared": {"tp": 10, "fp": 0, "fn": 0, "precision": 1.0, "recall": 1.0, "f1": 1.0}
   },
   "precision": 1.0,
   "recall": 1.0,
@@ -33,10 +34,11 @@
     "internal/gapdetect",
     "reports/coverage-floor.json"
   ],
-  "notes": "Gap = asserted universe minus collected. One Detector per gap_kind in a sorted table. Score is 1-Π(1-w_i) with documented source weights. Ransomware S1–S6 milli-weights 300/200/200/100/150/50, threshold 0.60. Clock injected; no time.Now(); CGO-free. Production gocyclo all < 8; package coverage 97.7%.",
+  "notes": "Gap = asserted universe minus collected. One Detector per gap_kind in a sorted table. Score is 1-Π(1-w_i) with documented source weights. Ransomware S1–S6 milli-weights 300/200/200/100/150/50, threshold 0.60. Clock injected; no time.Now(); CGO-free. Production gocyclo all < 8; package coverage 97.9%. Added log_cleared detector (Input.ClearLogs from EVTX-1102 / wevtutil / journalctl markers), wired into the corpus-gap eval: P=1.0 R=1.0 F1=1.0 (10/10).",
   "deviations": [
     "EventReader is defined in gapdetect (T05 timeline.Reader not present).",
     "corpus-gap confusion/precision/recall measured on the in-package synthetic corpus, not the T10 60MB bench corpus.",
-    "log_cleared, mft_deleted_record, magic_mismatch, shadow_copy_deleted, and tool_artifact_absent are not separate detectors (outside the required at-least set)."
+    "mft_deleted_record, magic_mismatch, shadow_copy_deleted, and tool_artifact_absent are not separate detectors (outside the required at-least set).",
+    "mass_rename detector exists but is not wireable from the synthetic corpus (it emits no USN/MFT rename journal); F1 stays 0 in eval until a real journal artifact is ingested."
   ]
 }

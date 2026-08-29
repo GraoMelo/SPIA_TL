@@ -18,6 +18,7 @@ func DefaultDetectors() []Detector {
 		hashMismatch{},
 		massRename{},
 		entropyShift{},
+		logCleared{},
 		ransomware{},
 	})
 }

@@ -169,7 +169,7 @@ func TestScoreFallbackAndClamp(t *testing.T) {
 
 func TestDefaultDetectorsSorted(t *testing.T) {
 	ds := DefaultDetectors()
-	if len(ds) != 8 {
+	if len(ds) != 9 {
 		t.Fatalf("len %d", len(ds))
 	}
 	for i := 1; i < len(ds); i++ {

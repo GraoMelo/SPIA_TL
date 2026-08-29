@@ -8,9 +8,9 @@ package gapdetect
 // the injected ground truth.
 //
 // The synthetic corpus is a STAND-IN for a real DFIR collection (corpus-b).
-// It does not emit a USN/MFT rename journal (so mass_rename cannot be wired)
-// and there is no detector for gap_kind "log_cleared". Both are reported as
-// findings, not silently dropped.
+// It does not emit a USN/MFT rename journal, so mass_rename cannot be wired
+// from the synthetic corpus; that is reported as a finding, not dropped.
+// log_cleared is wired from Event 1102 markers in the cleared-log artifacts.
 
 import (
 	"crypto/sha256"
@@ -96,6 +96,7 @@ func buildEvalInput(t *testing.T, dir string) Input {
 	var cadence []CadencePoint
 	var manifest []ManifestFile
 	var collected []CollectedFile
+	var clearLogs []LogClearEvent
 
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -127,6 +128,8 @@ func buildEvalInput(t *testing.T, dir string) Input {
 			cadence = append(cadence, parseCadence(rel, string(b))...)
 		case strings.Contains(string(b), "TAMPERED"):
 			manifest = append(manifest, parseManifest(rel, string(b))...)
+		case strings.Contains(string(b), "1102"):
+			clearLogs = append(clearLogs, parseLogClear(rel, string(b))...)
 		}
 		return nil
 	})
@@ -142,6 +145,7 @@ func buildEvalInput(t *testing.T, dir string) Input {
 		Journal:    journal,
 		Cadence:    cadence,
 		Manifest:   manifest,
+		ClearLogs:  clearLogs,
 		Allowlist:  Allowlist{Prefixes: []string{"out-of-scope"}},
 		Clock:      testClock(),
 	}
@@ -231,6 +235,15 @@ func parseCadence(stream, body string) []CadencePoint {
 		})
 	}
 	return out
+}
+
+// parseLogClear treats a file whose body carries an Event 1102 marker as a
+// cleared-log artifact (the real log events are gone). Subject is the log path.
+func parseLogClear(path, body string) []LogClearEvent {
+	if !strings.Contains(body, "1102") {
+		return nil
+	}
+	return []LogClearEvent{{Path: path, Witness: "evtx-1102", ChunkID: path, SourceKind: "evtx"}}
 }
 
 // parseManifest recovers the baseline hash from a tampered file's
@@ -334,7 +347,7 @@ func computeEvalReport(gt gen.GroundTruth, gaps []evidence.Gap) evalReport {
 func kindNote(kind string) string {
 	switch kind {
 	case "log_cleared":
-		return "no detector implemented for this gap_kind"
+		return "detector wired from Event 1102 markers"
 	case "mass_rename":
 		return "synthetic corpus emits no USN/MFT rename journal; not wireable"
 	default:

@@ -15,6 +15,7 @@ const (
 	KindHashMismatch      = "hash_mismatch"
 	KindMassRename        = "mass_rename"
 	KindEntropyShift      = "entropy_shift"
+	KindLogCleared        = "log_cleared"
 	KindRansomware        = "ransomware"
 )
 
@@ -63,6 +64,7 @@ type Input struct {
 	Magic               []MagicSample
 	Notes               []string
 	ShadowOps           []ShadowEvent
+	ClearLogs           []LogClearEvent
 }
 
 type Report struct {
@@ -191,6 +193,16 @@ type MagicSample struct {
 	Magic   string
 	Witness string
 	ChunkID string
+}
+
+type LogClearEvent struct {
+	Path      string
+	When      time.Time
+	Witness   string
+	ChunkID   string
+	Volume    string
+	Host      string
+	SourceKind string
 }
 
 type ShadowEvent struct {
