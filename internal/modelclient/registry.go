@@ -51,9 +51,11 @@ func NewRegistry(entries []Entry) *Registry {
 
 func DefaultRegistry() *Registry {
 	return NewRegistry([]Entry{
-		{ModelID: ModelEmbedMini, Dim: 384, Type: TypeEmbedding, Endpoint: "http://127.0.0.1:8080"},
+		{ModelID: ModelEmbedMini, Dim: 384, Type: TypeEmbedding, Endpoint: "http://127.0.0.1:8080",
+			SHA256: "0d12e8bf7590facb95219e5470c20fb85617ab09831630dbbbd4d32e671b4fe0"},
 		{ModelID: ModelEmbedMulti, Dim: 1024, Type: TypeEmbedding, Endpoint: "http://127.0.0.1:8081"},
-		{ModelID: ModelNER, Dim: 0, Type: TypeTokenClassification, Endpoint: "http://127.0.0.1:8082"},
+		{ModelID: ModelNER, Dim: 0, Type: TypeTokenClassification, Endpoint: "http://127.0.0.1:8082",
+			SHA256: "60c7ef3dd210f2e86a19f35027ffff629a74914875aa995e28452293cd69f1ef"},
 		{ModelID: ModelDoctype, Dim: 0, Type: TypeSequenceClassification, Endpoint: "http://127.0.0.1:8083"},
 	})
 }

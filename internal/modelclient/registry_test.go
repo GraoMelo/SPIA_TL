@@ -94,6 +94,23 @@ func TestMatryoshkaTruncateRenormalizes(t *testing.T) {
 	}
 }
 
+func TestRegistryDefaultSHARegistered(t *testing.T) {
+	t.Parallel()
+	r := DefaultRegistry()
+	for _, id := range []string{ModelEmbedMini, ModelNER} {
+		e, ok := r.Get(id)
+		if !ok {
+			t.Fatalf("%s missing", id)
+		}
+		if len(e.SHA256) != 64 {
+			t.Fatalf("%s sha %q", id, e.SHA256)
+		}
+		if _, err := hex.DecodeString(e.SHA256); err != nil {
+			t.Fatalf("%s sha not hex: %v", id, err)
+		}
+	}
+}
+
 func TestRegistryLookupAndHealth(t *testing.T) {
 	t.Parallel()
 	r := DefaultRegistry()

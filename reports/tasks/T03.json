@@ -28,11 +28,11 @@
     "reports/models/matryoshka.csv",
     "reports/models/decision.md"
   ],
-  "notes": "Ordered registry model_id → dim/sha256/type/endpoint. Dim vs health and on-disk SHA fail-closed. No models downloaded. Coverage 97%. Not committed.",
+  "notes": "Ordered registry model_id → dim/sha256/type/endpoint. Dim vs health and on-disk SHA fail-closed. Registry now carries real SHA-256 of the built encoderfiles: sepia-embed-mini 0d12e8bf... and sepia-ner 60c7ef3d... (guarded by TestRegistryDefaultSHARegistered). models.json is the source manifest. Coverage 97%.",
   "deviations": [
-    "No .encoderfile artifacts; registry SHA-256 unset until T02 WSL build.",
+    "sepia-embed-multi and sepia-doctype SHA-256 remain unset (never built).",
     "reports/models/* are honest stubs with null metrics; no fake recall claiming success.",
     "decision.md is intent-only (sepia-embed-mini INT8); production winner pending T02 probe — DoD 'números, não adjetivos' not met.",
-    "No configuration accepted against the 3 pp recall rule because none were measured."
+    "No configuration accepted against the 3 pp recall rule because none were measured; embed-mini/ner accepted=false despite registered SHA."
   ]
 }
