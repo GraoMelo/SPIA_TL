@@ -26,6 +26,14 @@ import index_pb2_grpc as rpc
 TOKEN_RE = re.compile(r"[A-Za-z0-9_]+")
 
 
+def sidecar_path(p):
+    if not p:
+        return p
+    if len(p) >= 3 and p[1] == ":" and p[0].isalpha():
+        return "/mnt/" + p[0].lower() + p[2:].replace("\\", "/")
+    return p
+
+
 def tokenize(text):
     return [t.lower() for t in TOKEN_RE.findall(text or "")]
 
@@ -181,7 +189,7 @@ class IndexServicer(rpc.IndexServicer):
         self._mu = threading.Lock()
 
     def EnsureSchema(self, request, context):
-        path = request.path or self.state.path
+        path = sidecar_path(request.path) or self.state.path
         with self._mu:
             if path != self.state.path:
                 os.makedirs(path, exist_ok=True)
