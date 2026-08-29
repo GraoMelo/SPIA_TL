@@ -23,11 +23,13 @@
     "scripts/clean-machine-test.sh",
     "scripts/clean-machine-test.ps1"
   ],
-  "notes": "ARM C native Store: modernc.org/sqlite FTS5 unicode61 remove_diacritics 2 tokenchars hyphen, float32 mmap shards via edsrzf/mmap-go, int8+scale refine, shared index.FuseRRF k=60. CGO_ENABLED=0 build windows/amd64 and linux/amd64. Scan breakpoint in reports/bench/arm-c/scan-break.json (n=1024 dim=32 mmap scan, linear est. for 200k/2M).",
+  "notes": "ARM C native Store: modernc.org/sqlite FTS5 unicode61 remove_diacritics 2 tokenchars hyphen, float32 mmap shards via edsrzf/mmap-go, int8+scale refine, shared index.FuseRRF k=60. Timeline in the same SQLite process: timeline_events + timeline_event_entities tables with idx_ev_start/type/doc/entity; PutEvents (insert-or-replace, provenance JSON, entity join) and QueryEvents (From/To/Types/Entities/DocIDs/MinConf/Order/Limit/Offset). CGO_ENABLED=0 build windows/amd64 and linux/amd64. Scan breakpoint in reports/bench/arm-c/scan-break.json.",
   "deviations": [
     "modernc.org/sqlite pinned to v1.45.0 because v1.46+ require Go 1.25 and the harness is Go 1.24.6.",
     "chunks table adds source_type and date_unix for Query prefilter (not in the minimal DDL snippet).",
     "mmap is github.com/edsrzf/mmap-go so go vet unsafeptr stays clean on windows/amd64.",
-    "TestWALRecoveryAfterKill uses a child process that os.Exit(1) mid-transaction after writing a ready marker; Windows TerminateProcess returned access denied on this host."
+    "TestWALRecoveryAfterKill uses a child process that os.Exit(1) mid-transaction after writing a ready marker; Windows TerminateProcess returned access denied on this host.",
+    "TimelineQuery in native supports single-element Type/Entity/DocID filters (IN subquery for entity), documented as sufficient for the benchmark query classes.",
+    "Addendum: cmd/sepia-bench dump-chunks dispatch refactored into openDumpNative/Lance/Qdrant + openAndEnsure to keep CRAP < 60; coverage of native held at 85.2%."
   ]
 }

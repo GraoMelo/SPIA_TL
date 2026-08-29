@@ -20,6 +20,30 @@ const (
 	ddlIdxDoc     = `CREATE INDEX IF NOT EXISTS idx_chunks_doc ON chunks(doc_id)`
 	ddlIdxContent = `CREATE INDEX IF NOT EXISTS idx_chunks_content ON chunks(content_id)`
 	ddlMeta       = `CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)`
+	ddlEvents     = `CREATE TABLE IF NOT EXISTS timeline_events(
+  event_id TEXT PRIMARY KEY,
+  doc_id TEXT NOT NULL,
+  chunk_id TEXT NOT NULL,
+  event_date_start INTEGER NOT NULL,
+  event_date_end INTEGER,
+  date_precision TEXT NOT NULL,
+  tz_source TEXT NOT NULL,
+  event_type TEXT NOT NULL,
+  event_summary TEXT NOT NULL,
+  evidence_text TEXT NOT NULL,
+  confidence REAL NOT NULL,
+  provenance TEXT NOT NULL DEFAULT '[]'
+)`
+	ddlEvStart = `CREATE INDEX IF NOT EXISTS idx_ev_start ON timeline_events(event_date_start)`
+	ddlEvType  = `CREATE INDEX IF NOT EXISTS idx_ev_type ON timeline_events(event_type, event_date_start)`
+	ddlEvDoc   = `CREATE INDEX IF NOT EXISTS idx_ev_doc ON timeline_events(doc_id)`
+	ddlEntities = `CREATE TABLE IF NOT EXISTS timeline_event_entities(
+  event_id TEXT NOT NULL,
+  entity_norm TEXT NOT NULL,
+  event_date_start INTEGER NOT NULL,
+  PRIMARY KEY (event_id, entity_norm)
+)`
+	ddlEvEnt = `CREATE INDEX IF NOT EXISTS idx_ev_entity ON timeline_event_entities(entity_norm, event_date_start)`
 )
 
 func (s *Store) EnsureSchema(ctx context.Context, dim int) error {
@@ -31,7 +55,10 @@ func (s *Store) EnsureSchema(ctx context.Context, dim int) error {
 	if dim <= 0 {
 		return errors.New("native: dim must be positive")
 	}
-	for _, q := range []string{ddlChunks, ddlFTS, ddlVec, ddlIdxDoc, ddlIdxContent, ddlMeta} {
+	for _, q := range []string{
+		ddlChunks, ddlFTS, ddlVec, ddlIdxDoc, ddlIdxContent, ddlMeta,
+		ddlEvents, ddlEvStart, ddlEvType, ddlEvDoc, ddlEntities, ddlEvEnt,
+	} {
 		if _, err := s.db.ExecContext(ctx, q); err != nil {
 			return err
 		}

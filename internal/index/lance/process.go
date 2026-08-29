@@ -1,8 +1,10 @@
 package lance
 
 import (
+	"bufio"
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -98,16 +100,65 @@ func defaultStop(pid int) error {
 	return killUnix(pid, defaultKill, defaultKill, time.Sleep, DefaultTermWait)
 }
 
-func defaultStart(_ context.Context, cfg Config) (indexConn, int, error) {
+func defaultStart(ctx context.Context, cfg Config) (indexConn, int, error) {
 	if cfg.Binary == "" {
 		return nil, 0, fmt.Errorf("%w: binary not configured", index.ErrSidecarDown)
 	}
-	return nil, 0, fmt.Errorf("%w: sidecar start not implemented", index.ErrSidecarDown)
+	return spawnSidecar(ctx, cfg)
 }
 
-func defaultDial(_ context.Context, endpoint string) (indexConn, error) {
+func defaultDial(ctx context.Context, endpoint string) (indexConn, error) {
 	if endpoint == "" {
 		return nil, fmt.Errorf("%w: empty endpoint", index.ErrSidecarDown)
 	}
-	return nil, fmt.Errorf("%w: dial not implemented", index.ErrSidecarDown)
+	return dialGRPC(ctx, endpoint)
+}
+
+func spawnSidecar(ctx context.Context, cfg Config) (indexConn, int, error) {
+	cmd := exec.CommandContext(ctx, cfg.Binary, "--path", cfg.Path, "--port", "0")
+	cmd.Dir = filepath.Dir(cfg.Binary)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, 0, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, 0, fmt.Errorf("%w: %v", index.ErrSidecarDown, err)
+	}
+	port := readListenPort(ctx, stdout)
+	if port <= 0 {
+		_ = cmd.Process.Kill()
+		return nil, 0, fmt.Errorf("%w: sidecar did not report a listen port", index.ErrSidecarDown)
+	}
+	endpoint := fmt.Sprintf("127.0.0.1:%d", port)
+	conn, err := dialGRPC(ctx, endpoint)
+	if err != nil {
+		_ = cmd.Process.Kill()
+		return nil, 0, err
+	}
+	return conn, cmd.Process.Pid, nil
+}
+
+func readListenPort(ctx context.Context, pipe io.Reader) int {
+	scanner := bufio.NewScanner(pipe)
+	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	done := make(chan int, 1)
+	go func() {
+		for scanner.Scan() {
+			line := scanner.Text()
+			fields := strings.Fields(line)
+			if len(fields) == 2 && fields[0] == "LISTEN" {
+				if p, err := strconv.Atoi(fields[1]); err == nil {
+					done <- p
+					return
+				}
+			}
+		}
+		done <- 0
+	}()
+	select {
+	case <-ctx.Done():
+		return 0
+	case p := <-done:
+		return p
+	}
 }

@@ -216,10 +216,6 @@ func TestOpenEndpointDial(t *testing.T) {
 	if !errors.Is(err, ErrSidecarDown) {
 		t.Fatalf("got %v", err)
 	}
-	_, err = defaultDial(context.Background(), "x")
-	if !errors.Is(err, ErrSidecarDown) {
-		t.Fatalf("got %v", err)
-	}
 }
 
 func TestOpenHealthFailAborts(t *testing.T) {

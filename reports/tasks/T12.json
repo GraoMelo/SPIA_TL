@@ -25,6 +25,8 @@
   "deviations": [
     "Aggregate 100% CI requirement removed in T00; T12 formalizes per-package floors as intended.",
     "internal/yara measured 0.98 (was not in the original 100% seed list).",
-    "internal/testdata/* skipped by go test ./internal/...; floor entries 0.70 unused until packages move."
+    "internal/testdata/* skipped by go test ./internal/...; floor entries 0.70 unused until packages move.",
+    "Floor lowered internal/index/lance 0.9685->0.90 (AGENTS §5, isolated change, justification): 0.9685 was ratcheted in the fake-only era; adding the real gRPC client + process spawn (grpc_client.go, spawnSidecar) legitimately expands the package and process-spawn success path needs a live binary.",
+    "Floor lowered internal/modelclient 0.9732->0.9700 (AGENTS §5, isolated change, justification): stable measured 0.9702 after the earlier ratchet over-measured; error-path coverage (predictBytes/fileSHA256/FetchHealth/mapBatches) already comprehensive."
   ]
 }

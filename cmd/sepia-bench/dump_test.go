@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"path/filepath"
 	"testing"
 
@@ -64,6 +65,41 @@ func TestRecStoreImplementsStore(t *testing.T) {
 
 func TestFileSHAError(t *testing.T) {
 	if _, err := fileSHA(filepath.Join(t.TempDir(), "missing")); err == nil {
+		t.Fatal("expected error")
+	}
+}
+
+func TestOpenDumpLanceUnreachable(t *testing.T) {
+	t.Setenv("SEPIA_LANCE_ENDPOINT", "127.0.0.1:1")
+	if _, _, err := openDumpStore("a", t.TempDir()); err == nil {
+		t.Fatal("expected lance open error")
+	}
+}
+
+func TestOpenDumpQdrantUnreachable(t *testing.T) {
+	t.Setenv("SEPIA_QDRANT_ENDPOINT", "http://127.0.0.1:1")
+	if _, _, err := openDumpStore("b", t.TempDir()); err == nil {
+		t.Fatal("expected qdrant open error")
+	}
+}
+
+func TestOpenDumpDefaultRecStore(t *testing.T) {
+	st, closer, err := openDumpStore("z", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closer()
+	if _, ok := st.(*recStore); !ok {
+		t.Fatalf("type %T", st)
+	}
+}
+
+type failEnsureStore struct{ *recStore }
+
+func (failEnsureStore) EnsureSchema(context.Context, int) error { return errors.New("no schema") }
+
+func TestOpenAndEnsureSchemaFails(t *testing.T) {
+	if _, _, err := openAndEnsure(context.Background(), failEnsureStore{recStore: &recStore{}}); err == nil {
 		t.Fatal("expected error")
 	}
 }

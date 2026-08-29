@@ -15,7 +15,9 @@ import (
 
 	"github.com/armorking/sepia/internal/evidence"
 	"github.com/armorking/sepia/internal/index"
+	"github.com/armorking/sepia/internal/index/lance"
 	"github.com/armorking/sepia/internal/index/native"
+	"github.com/armorking/sepia/internal/index/qdrant"
 	"github.com/armorking/sepia/internal/ingest"
 	"github.com/armorking/sepia/internal/modelclient"
 )
@@ -24,7 +26,7 @@ func cmdDumpChunks(args []string, stdout, stderr io.Writer) error {
 	fs := newFlagSet("dump-chunks", stderr)
 	corpus := fs.String("corpus", "", "corpus directory")
 	out := fs.String("out", "", "chunks.jsonl path")
-	arm := fs.String("arm", "", "optional index arm (c = native store)")
+	arm := fs.String("arm", "", "optional index arm: a (lance), b (qdrant), c (native)")
 	if err := fs.Parse(reorderArgs(args)); err != nil {
 		return err
 	}
@@ -76,20 +78,75 @@ func cmdDumpChunks(args []string, stdout, stderr io.Writer) error {
 	if herr != nil {
 		return herr
 	}
-	fmt.Fprintf(stdout, "chunks=%d docs=%d sha256=%s elapsed_ms=%d err=%v\n", sum.Chunks, sum.Documents, h, elapsed.Milliseconds(), err)
+	fps := 0.0
+	if elapsed.Seconds() > 0 {
+		fps = float64(sum.Documents) / elapsed.Seconds()
+	}
+	st, serr := store.Stats(context.Background())
+	hits := 0
+	if serr == nil {
+		qvec, _ := modelclient.NewDeterministic(384).Embed(context.Background(), []string{"CVE-2026-1234 credentials"})
+		if len(qvec) == 1 {
+			found, qerr := store.Search(context.Background(), index.Query{Text: "CVE-2026-1234", Vector: qvec[0], Keywords: []string{"CVE-2026-1234"}, TopK: 10, Mode: "hybrid"})
+			if qerr == nil {
+				hits = len(found)
+			}
+		}
+	}
+	fmt.Fprintf(stdout, "arm=%s chunks=%d docs=%d sha256=%s elapsed_ms=%d files_per_sec=%.2f store_chunks=%d search_hits=%d err=%v\n",
+		*arm, sum.Chunks, sum.Documents, h, elapsed.Milliseconds(), fps, st.Chunks, hits, err)
 	return err
 }
 
 func openDumpStore(arm, dir string) (index.Store, func(), error) {
-	if arm != "c" {
+	switch arm {
+	case "a":
+		return openDumpLance(dir)
+	case "b":
+		return openDumpQdrant()
+	case "c":
+		return openDumpNative(dir)
+	default:
 		return &recStore{}, func() {}, nil
 	}
-	st := native.New(native.Options{})
+}
+
+func openDumpNative(dir string) (index.Store, func(), error) {
 	ctx := context.Background()
-	path := filepath.Join(dir, "native-index")
-	if err := st.Open(ctx, index.StoreConfig{Path: path}); err != nil {
+	st := native.New(native.Options{})
+	if err := st.Open(ctx, index.StoreConfig{Path: filepath.Join(dir, "native-index")}); err != nil {
 		return nil, func() {}, err
 	}
+	return openAndEnsure(ctx, st)
+}
+
+func openDumpLance(dir string) (index.Store, func(), error) {
+	ctx := context.Background()
+	ep := os.Getenv("SEPIA_LANCE_ENDPOINT")
+	if ep == "" {
+		ep = "127.0.0.1:50099"
+	}
+	st := lance.New()
+	if err := st.Open(ctx, index.StoreConfig{Path: filepath.Join(dir, "lance-index"), Endpoint: ep}); err != nil {
+		return nil, func() {}, err
+	}
+	return openAndEnsure(ctx, st)
+}
+
+func openDumpQdrant() (index.Store, func(), error) {
+	ctx := context.Background()
+	ep := os.Getenv("SEPIA_QDRANT_ENDPOINT")
+	if ep == "" {
+		ep = "http://127.0.0.1:6333"
+	}
+	st := qdrant.New(qdrant.Config{Endpoint: ep, Collection: "sepia-tl-mini"})
+	if err := st.Open(ctx, index.StoreConfig{Endpoint: ep}); err != nil {
+		return nil, func() {}, err
+	}
+	return openAndEnsure(ctx, st)
+}
+
+func openAndEnsure(ctx context.Context, st index.Store) (index.Store, func(), error) {
 	if err := st.EnsureSchema(ctx, 384); err != nil {
 		_ = st.Close()
 		return nil, func() {}, err
