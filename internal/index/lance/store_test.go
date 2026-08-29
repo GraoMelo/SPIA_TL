@@ -265,6 +265,9 @@ func TestEnsureSchemaStats(t *testing.T) {
 	if f.schemaDim != 8 {
 		t.Fatalf("dim=%d", f.schemaDim)
 	}
+	if f.schemaPath != s.cfg.Path || f.schemaPath == "" {
+		t.Fatalf("path=%q cfg=%q", f.schemaPath, s.cfg.Path)
+	}
 	st, err := s.Stats(context.Background())
 	if err != nil || st.Chunks != 3 || st.Dim != 8 {
 		t.Fatalf("%v %+v", err, st)

@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/armorking/sepia/internal/evidence"
+	"github.com/armorking/sepia/internal/index"
 )
 
 type point struct {
@@ -146,6 +147,7 @@ func buildPoints(chunks []evidence.Chunk, vecs [][]float32) ([]point, error) {
 	}
 	out := make([]point, len(chunks))
 	for i, c := range chunks {
+		text := index.WireText(c.Text)
 		out[i] = point{
 			ID:     pointID(c.ChunkID),
 			Vector: vecs[i],
@@ -153,8 +155,8 @@ func buildPoints(chunks []evidence.Chunk, vecs [][]float32) ([]point, error) {
 				"chunk_id":   c.ChunkID,
 				"doc_id":     c.DocID,
 				"content_id": c.ContentID,
-				"text":       c.Text,
-				"tokens":     tokenize(c.Text),
+				"text":       text,
+				"tokens":     tokenize(text),
 			},
 		}
 	}

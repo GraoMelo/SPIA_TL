@@ -17,9 +17,14 @@ import (
 type fakeIndexServer struct {
 	indexpb.UnimplementedIndexServer
 	accepted int
+	lastPath string
+	lastDim  int32
+	lastText string
 }
 
-func (f *fakeIndexServer) EnsureSchema(context.Context, *indexpb.EnsureSchemaRequest) (*indexpb.Empty, error) {
+func (f *fakeIndexServer) EnsureSchema(_ context.Context, req *indexpb.EnsureSchemaRequest) (*indexpb.Empty, error) {
+	f.lastPath = req.GetPath()
+	f.lastDim = req.GetDim()
 	return &indexpb.Empty{}, nil
 }
 
@@ -35,6 +40,7 @@ func (f *fakeIndexServer) Upsert(stream indexpb.Index_UpsertServer) error {
 			break
 		}
 		ids = append(ids, chunk.ChunkId)
+		f.lastText = chunk.GetText()
 	}
 	f.accepted = len(ids)
 	return stream.SendAndClose(&indexpb.UpsertSummary{Accepted: int64(len(ids)), ChunkIds: ids})
@@ -79,8 +85,11 @@ func TestGRPCConnRoundTrip(t *testing.T) {
 	cc, _ := newBufGRPCConn(t, srv)
 	g := &grpcConn{cc: cc, client: indexpb.NewIndexClient(cc)}
 	ctx := context.Background()
-	if err := g.EnsureSchema(ctx, 4); err != nil {
+	if err := g.EnsureSchema(ctx, 4, "/tmp/lance-a"); err != nil {
 		t.Fatal(err)
+	}
+	if srv.lastPath != "/tmp/lance-a" || srv.lastDim != 4 {
+		t.Fatalf("schema path=%q dim=%d", srv.lastPath, srv.lastDim)
 	}
 	if err := g.BeginBulk(ctx); err != nil {
 		t.Fatal(err)
@@ -156,5 +165,23 @@ func TestSpawnSidecarEmptyBinary(t *testing.T) {
 	_, _, err := defaultStart(context.Background(), Config{})
 	if err == nil {
 		t.Fatal("expected error")
+	}
+}
+
+func TestGRPCWireTextInvalidUTF8(t *testing.T) {
+	srv := &fakeIndexServer{}
+	cc, _ := newBufGRPCConn(t, srv)
+	g := &grpcConn{cc: cc, client: indexpb.NewIndexClient(cc)}
+	_, err := g.Upsert(context.Background(), []upsertChunk{
+		{ChunkID: "bin", Text: "ok\xff\xfe end"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if srv.lastText == "ok\xff\xfe end" {
+		t.Fatal("invalid UTF-8 reached protobuf")
+	}
+	if srv.lastText == "" {
+		t.Fatal("empty text")
 	}
 }

@@ -14,6 +14,7 @@ type fakeConn struct {
 	beginCalls  int
 	endCalls    int
 	schemaDim   int
+	schemaPath  string
 	down        bool
 	ackWrong    bool
 	closeErr    error
@@ -32,13 +33,14 @@ func (f *fakeConn) fail() error {
 	return nil
 }
 
-func (f *fakeConn) EnsureSchema(_ context.Context, dim int) error {
+func (f *fakeConn) EnsureSchema(_ context.Context, dim int, path string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.fail(); err != nil {
 		return err
 	}
 	f.schemaDim = dim
+	f.schemaPath = path
 	return nil
 }
 

@@ -191,9 +191,10 @@ func filePayload(seed int64, i int, kind string) (string, string) {
 
 func padBlock(seed int64, i int) []byte {
 	sum := sha256.Sum256([]byte(fmt.Sprintf("sepia-pad:%d:%d", seed, i)))
+	hexed := fmt.Sprintf("%x", sum[:])
 	b := make([]byte, padBlockSize)
-	for off := 0; off < len(b); off += len(sum) {
-		copy(b[off:], sum[:])
+	for off := 0; off < len(b); off += len(hexed) {
+		copy(b[off:], hexed)
 	}
 	return b
 }

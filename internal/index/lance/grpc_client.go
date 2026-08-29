@@ -6,6 +6,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
+	"github.com/armorking/sepia/internal/index"
 	indexpb "github.com/armorking/sepia/sidecar/sepia-index/proto"
 )
 
@@ -24,8 +25,8 @@ func dialGRPC(ctx context.Context, endpoint string) (indexConn, error) {
 	return &grpcConn{cc: cc, client: indexpb.NewIndexClient(cc)}, nil
 }
 
-func (g *grpcConn) EnsureSchema(ctx context.Context, dim int) error {
-	_, err := g.client.EnsureSchema(ctx, &indexpb.EnsureSchemaRequest{Dim: int32(dim)})
+func (g *grpcConn) EnsureSchema(ctx context.Context, dim int, path string) error {
+	_, err := g.client.EnsureSchema(ctx, &indexpb.EnsureSchemaRequest{Dim: int32(dim), Path: path})
 	return err
 }
 
@@ -91,14 +92,14 @@ func toProtoChunk(c upsertChunk) *indexpb.UpsertChunk {
 		Section:   c.Section,
 		ByteStart: c.ByteStart,
 		ByteEnd:   c.ByteEnd,
-		Text:      c.Text,
+		Text:      index.WireText(c.Text),
 		Vector:    c.Vector,
 	}
 }
 
 func toProtoSearch(q searchRequest) *indexpb.SearchRequest {
 	return &indexpb.SearchRequest{
-		Text:        q.Text,
+		Text:        index.WireText(q.Text),
 		Vector:      q.Vector,
 		Keywords:    q.Keywords,
 		FromUnixMs:  q.FromUnixMs,

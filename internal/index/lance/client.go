@@ -8,7 +8,7 @@ import (
 )
 
 type indexConn interface {
-	EnsureSchema(ctx context.Context, dim int) error
+	EnsureSchema(ctx context.Context, dim int, path string) error
 	BeginBulk(ctx context.Context) error
 	Upsert(ctx context.Context, batch []upsertChunk) (upsertSummary, error)
 	EndBulk(ctx context.Context) error

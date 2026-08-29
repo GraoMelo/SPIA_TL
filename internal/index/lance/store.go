@@ -77,7 +77,7 @@ func (s *Store) EnsureSchema(ctx context.Context, dim int) error {
 	if err := s.requireConnLocked(); err != nil {
 		return err
 	}
-	return classify(s.conn.EnsureSchema(ctx, dim))
+	return classify(s.conn.EnsureSchema(ctx, dim, s.cfg.Path))
 }
 
 func (s *Store) BeginBulk(ctx context.Context) error {

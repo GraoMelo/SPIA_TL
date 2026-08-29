@@ -101,7 +101,8 @@ class IndexState:
         ids = [c.chunk_id for c in chunks]
         self.chunk_count += len(rows)
         self.doc_count = len({c.doc_id for c in chunks})
-        self._save_fts()
+        if not getattr(self, "bulk", False):
+            self._save_fts()
         return ids
 
     def end_bulk(self):
@@ -110,6 +111,8 @@ class IndexState:
                 self.table.optimize()
             except Exception:
                 pass
+        self._save_fts()
+        self.bulk = False
         return self.chunk_count
 
     def _fts_search(self, keywords, top_k):
@@ -175,9 +178,15 @@ class IndexState:
 class IndexServicer(rpc.IndexServicer):
     def __init__(self, state):
         self.state = state
+        self._mu = threading.Lock()
 
     def EnsureSchema(self, request, context):
-        self.state.ensure_schema(request.dim)
+        path = request.path or self.state.path
+        with self._mu:
+            if path != self.state.path:
+                os.makedirs(path, exist_ok=True)
+                self.state = IndexState(path)
+            self.state.ensure_schema(request.dim)
         return pb.Empty()
 
     def BeginBulk(self, request, context):
