@@ -17,8 +17,8 @@
   ],
   "notes": "v0.3.0 committed (ac50194), tagged, and pushed to origin/main --follow-tags. CGO=0 -trimpath binaries built for windows+linux; reproducible build verified (two builds, identical SHA-256). SHA256SUMS + models.json written. Fixed Qdrant EndBulk empty-points bug found in live integration (Qdrant v1.13.4 rejects empty update).",
   "deviations": [
-    "ADR-002 remains 'pending measurements': no 3x2x3 real bench on 40GB corpus-a; arm selection not made.",
-    "Gap eval on synthetic corpus reveals log_cleared and mass_rename not wireable (F1 0 for those kinds); only referenced_missing/journal_orphan/hash_mismatch/temporal_hole achieve P=1.0 R=1.0.",
+    "ADR-002 remains 'pending measurements': no 3x2x3 real bench on 40GB corpus-a; arm selection not made. Criterion 2 (recall@10) blocked without corpus-b.",
+    "Gap eval on synthetic corpus-gap: all 6 wireable kinds P=R=F1=1.0 (TP=114, FP=0, FN=0, noise 0/30): referenced_missing, journal_orphan, hash_mismatch, temporal_hole, log_cleared, mass_rename.",
     "sepia-embed-mini rejected for prod throughput (111.7 chunks/s on AVX2 CPU); CLI still uses deterministic embedder for CI.",
     "CI on GitHub ubuntu/windows runners not observed; local-only gate verification before push."
   ]

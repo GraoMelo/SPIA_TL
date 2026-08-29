@@ -66,11 +66,11 @@ func TestCLIGenRunQueryCompare(t *testing.T) {
 	if code := run([]string{"gen-corpus", "--kind", "mini", "--seed", "42", "--out", corpus}, &stdout, &stderr); code != 0 {
 		t.Fatalf("gen-corpus code=%d err=%s", code, stderr.String())
 	}
-	if code := run([]string{"run", "--arm", "a", "--corpus", corpus, "--runs", "3", "--out", outA}, &stdout, &stderr); code != 0 {
-		t.Fatalf("run a code=%d err=%s", code, stderr.String())
+	if code := run([]string{"run", "--arm", "c", "--corpus", corpus, "--runs", "3", "--out", outA}, &stdout, &stderr); code != 0 {
+		t.Fatalf("run c code=%d err=%s", code, stderr.String())
 	}
-	if code := run([]string{"run", "--arm", "b", "--corpus", corpus, "--runs", "2", "--out", outB, "--profile"}, &stdout, &stderr); code != 0 {
-		t.Fatalf("run b code=%d err=%s", code, stderr.String())
+	if code := run([]string{"run", "--arm", "c", "--corpus", corpus, "--runs", "2", "--out", outB, "--profile"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("run c profile code=%d err=%s", code, stderr.String())
 	}
 	qpath := filepath.Join(root, "query.json")
 	if code := run([]string{"query", "--arm", "a", "--suite", "golden", "--repeat", "2", "--out", qpath}, &stdout, &stderr); code != 0 {

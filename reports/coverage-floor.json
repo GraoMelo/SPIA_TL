@@ -3,7 +3,7 @@
   "default_new_package": 0.7,
   "packages": {
     "github.com/armorking/sepia/cmd/sepia": 1,
-    "github.com/armorking/sepia/cmd/sepia-bench": 0.9128,
+    "github.com/armorking/sepia/cmd/sepia-bench": 0.9287,
     "github.com/armorking/sepia/cmd/sepia-cli": 1,
     "github.com/armorking/sepia/internal/adapter": 1,
     "github.com/armorking/sepia/internal/app": 1,

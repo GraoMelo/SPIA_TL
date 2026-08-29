@@ -54,7 +54,7 @@ func planFor(tiny bool) gapPlan {
 func writeGap(seed int64, out string) error {
 	tiny := TinyRequested() || !FullRequested()
 	n := gapFileCount()
-	if err := emitFiles(out, seed, n); err != nil {
+	if err := emitFiles(out, seed, n, false); err != nil {
 		return err
 	}
 	files, err := listRelFiles(out)

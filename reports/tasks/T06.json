@@ -18,11 +18,11 @@
     "attention": 0
   },
   "confusion": {
-    "referenced_missing": {"tp": 1, "fp": 0, "fn": 0},
-    "journal_orphan": {"tp": 1, "fp": 0, "fn": 0},
+    "referenced_missing": {"tp": 40, "fp": 0, "fn": 0, "precision": 1.0, "recall": 1.0, "f1": 1.0},
+    "journal_orphan": {"tp": 40, "fp": 0, "fn": 0, "precision": 1.0, "recall": 1.0, "f1": 1.0},
     "sequence_gap": {"tp": 1, "fp": 0, "fn": 0},
-    "temporal_hole": {"tp": 1, "fp": 0, "fn": 0},
-    "hash_mismatch": {"tp": 1, "fp": 0, "fn": 0},
+    "temporal_hole": {"tp": 8, "fp": 0, "fn": 0, "precision": 1.0, "recall": 1.0, "f1": 1.0},
+    "hash_mismatch": {"tp": 15, "fp": 0, "fn": 0, "precision": 1.0, "recall": 1.0, "f1": 1.0},
     "mass_rename": {"tp": 1, "fp": 0, "fn": 0, "precision": 1.0, "recall": 1.0, "f1": 1.0, "note": "volume-level burst: 200 renames/90s from journal/rename.log"},
     "entropy_shift": {"tp": 1, "fp": 0, "fn": 0},
     "ransomware": {"tp": 1, "fp": 0, "fn": 0},

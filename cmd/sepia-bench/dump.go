@@ -15,9 +15,6 @@ import (
 
 	"github.com/armorking/sepia/internal/evidence"
 	"github.com/armorking/sepia/internal/index"
-	"github.com/armorking/sepia/internal/index/lance"
-	"github.com/armorking/sepia/internal/index/native"
-	"github.com/armorking/sepia/internal/index/qdrant"
 	"github.com/armorking/sepia/internal/ingest"
 	"github.com/armorking/sepia/internal/modelclient"
 )
@@ -101,57 +98,14 @@ func cmdDumpChunks(args []string, stdout, stderr io.Writer) error {
 func openDumpStore(arm, dir string) (index.Store, func(), error) {
 	switch arm {
 	case "a":
-		return openDumpLance(dir)
+		return openLanceAt(dumpStorePath(arm, dir))
 	case "b":
-		return openDumpQdrant()
+		return openQdrantAt()
 	case "c":
-		return openDumpNative(dir)
+		return openNativeAt(dumpStorePath(arm, dir))
 	default:
 		return &recStore{}, func() {}, nil
 	}
-}
-
-func openDumpNative(dir string) (index.Store, func(), error) {
-	ctx := context.Background()
-	st := native.New(native.Options{})
-	if err := st.Open(ctx, index.StoreConfig{Path: filepath.Join(dir, "native-index")}); err != nil {
-		return nil, func() {}, err
-	}
-	return openAndEnsure(ctx, st)
-}
-
-func openDumpLance(dir string) (index.Store, func(), error) {
-	ctx := context.Background()
-	ep := os.Getenv("SEPIA_LANCE_ENDPOINT")
-	if ep == "" {
-		ep = "127.0.0.1:50099"
-	}
-	st := lance.New()
-	if err := st.Open(ctx, index.StoreConfig{Path: filepath.Join(dir, "lance-index"), Endpoint: ep}); err != nil {
-		return nil, func() {}, err
-	}
-	return openAndEnsure(ctx, st)
-}
-
-func openDumpQdrant() (index.Store, func(), error) {
-	ctx := context.Background()
-	ep := os.Getenv("SEPIA_QDRANT_ENDPOINT")
-	if ep == "" {
-		ep = "http://127.0.0.1:6333"
-	}
-	st := qdrant.New(qdrant.Config{Endpoint: ep, Collection: "sepia-tl-mini"})
-	if err := st.Open(ctx, index.StoreConfig{Endpoint: ep}); err != nil {
-		return nil, func() {}, err
-	}
-	return openAndEnsure(ctx, st)
-}
-
-func openAndEnsure(ctx context.Context, st index.Store) (index.Store, func(), error) {
-	if err := st.EnsureSchema(ctx, 384); err != nil {
-		_ = st.Close()
-		return nil, func() {}, err
-	}
-	return st, func() { _ = st.Close() }, nil
 }
 
 func fileSHA(path string) (string, error) {

@@ -50,6 +50,7 @@ type IngestMetrics struct {
 	IndexBytes   int64   `json:"index_bytes"`
 	CorpusBytes  int64   `json:"corpus_bytes"`
 	Files        int     `json:"files"`
+	Chunks       int     `json:"chunks"`
 }
 
 type QueryMetrics struct {

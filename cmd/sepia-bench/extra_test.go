@@ -128,7 +128,10 @@ func TestUniqueFingerprintsSkipEmpty(t *testing.T) {
 
 func TestEvalGoldenAndSyntheticHits(t *testing.T) {
 	q := golden.Query{ID: "q-1", Class: "exact_term", Query: "x", Relevant: []string{"d1"}}
-	qm, lat := evalGolden([]golden.Query{q}, 1)
+	qm, lat, err := evalGolden([]golden.Query{q}, 1, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if qm.RecallAt10 != 1 || qm.RecallAt1Exact != 1 {
 		t.Fatalf("%+v", qm)
 	}

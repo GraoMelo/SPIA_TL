@@ -74,7 +74,7 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "commands: gen-corpus, run, query, compare, dump-chunks")
 	fmt.Fprintln(w, "  gen-corpus --kind a|gap|mini --seed 42 --out DIR")
 	fmt.Fprintln(w, "  run --arm a|b|c --corpus DIR --runs 3 --out DIR")
-	fmt.Fprintln(w, "  query --arm a|b|c --suite golden --repeat N")
+	fmt.Fprintln(w, "  query --arm a|b|c --suite golden --repeat N [--index DIR]")
 	fmt.Fprintln(w, "  compare DIR [DIR ...] --out summary.md [--force]")
 	fmt.Fprintln(w, "  dump-chunks --corpus DIR --out chunks.jsonl [--arm c]")
 	fmt.Fprintln(w, "kind a writes a tiny stand-in unless SEPIA_BENCH_FULL=1.")

@@ -1,7 +1,7 @@
 {
   "task": "T13",
   "status": "done",
-  "commit": "uncommitted",
+  "commit": "12677c3",
   "gates": {"build": true, "vet": true, "test": true, "coverage": true, "crap": true},
   "coverage": {
     "github.com/armorking/sepia/internal/bundle": 1.0,

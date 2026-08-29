@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"io"
@@ -11,6 +12,11 @@ import (
 	"runtime/pprof"
 	"sort"
 	"time"
+
+	"github.com/armorking/sepia/internal/evidence"
+	"github.com/armorking/sepia/internal/index"
+	"github.com/armorking/sepia/internal/ingest"
+	"github.com/armorking/sepia/internal/modelclient"
 )
 
 type runOpts struct {
@@ -119,33 +125,102 @@ func executeRun(opts runOpts, stdout io.Writer) error {
 	return nil
 }
 
-func measureIngest(opts runOpts, machine MachineInfo, index int, drop string) (Report, error) {
+func measureIngest(opts runOpts, machine MachineInfo, n int, drop string) (Report, error) {
 	r := baseReport(opts.arm, machine, opts.corpus)
-	r.RunIndex = index
-	r.Warmup = index == 1 && opts.runs > 1
+	r.RunIndex = n
+	r.Warmup = n == 1 && opts.runs > 1
 	r.PageCacheDrop = drop
-	start := time.Now()
-	files, bytes, err := hashWalk(opts.corpus)
+	runDir := filepath.Join(opts.out, fmt.Sprintf("index-run-%d", n))
+	store, closer, err := setupRunStore(opts.arm, runDir)
 	if err != nil {
 		return Report{}, err
 	}
-	elapsed := time.Since(start)
+	defer closer()
+	sum, elapsed, err := runPipeline(store, opts.corpus, filepath.Join(runDir, "ingest-state.json"))
+	if err != nil {
+		return Report{}, err
+	}
+	cbytes, err := dirBytes(opts.corpus)
+	if err != nil {
+		return Report{}, err
+	}
+	st := statsOrDir(store, runDir)
+	fillIngestMetrics(&r, sum, elapsed, cbytes, st)
+	return r, nil
+}
+
+func setupRunStore(arm, runDir string) (index.Store, func(), error) {
+	if err := os.MkdirAll(runDir, 0o755); err != nil {
+		return nil, func() {}, err
+	}
+	return openDumpStore(arm, runDir)
+}
+
+func runPipeline(store index.Store, corpus, statePath string) (ingest.Summary, time.Duration, error) {
+	abs, err := filepath.Abs(corpus)
+	if err != nil {
+		return ingest.Summary{}, 0, err
+	}
+	p := &ingest.Pipeline{
+		Store:    store,
+		Embedder: modelclient.NewDeterministic(384),
+		Clock:    evidence.FixedClock{T: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)},
+		Opts: ingest.Options{
+			Roots:         []string{abs},
+			SkipSlowQueue: true,
+			StatePath:     statePath,
+		},
+	}
+	start := time.Now()
+	sum, err := p.Run(context.Background(), nil)
+	return sum, time.Since(start), err
+}
+
+func fillIngestMetrics(r *Report, sum ingest.Summary, elapsed time.Duration, corpusBytes int64, st index.Stats) {
 	if elapsed <= 0 {
 		elapsed = time.Nanosecond
 	}
 	sec := elapsed.Seconds()
-	r.Ingest.Files = files
-	r.Ingest.CorpusBytes = bytes
-	r.Ingest.IndexBytes = bytes
-	r.Ingest.FilesPerSec = float64(files) / sec
-	r.Ingest.MBPerSec = (float64(bytes) / (1024 * 1024)) / sec
-	r.Ingest.ChunksPerSec = r.Ingest.FilesPerSec
-	r.Ingest.EmbedPerSec = r.Ingest.FilesPerSec
+	r.Ingest.Files = sum.Documents
+	r.Ingest.Chunks = sum.Chunks
+	r.Ingest.CorpusBytes = corpusBytes
+	r.Ingest.IndexBytes = st.IndexBytes
+	r.Ingest.FilesPerSec = float64(sum.Documents) / sec
+	r.Ingest.MBPerSec = (float64(corpusBytes) / (1024 * 1024)) / sec
+	r.Ingest.ChunksPerSec = float64(sum.Chunks) / sec
+	r.Ingest.EmbedPerSec = r.Ingest.ChunksPerSec
 	r.Ingest.ParseMS = float64(elapsed.Milliseconds())
 	var ms runtime.MemStats
 	runtime.ReadMemStats(&ms)
 	r.Ingest.PeakRSSBytes = ms.Alloc
-	return r, nil
+}
+
+func dirBytes(root string) (int64, error) {
+	var total int64
+	err := filepath.WalkDir(root, func(_ string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		info, ierr := d.Info()
+		if ierr != nil {
+			return ierr
+		}
+		total += info.Size()
+		return nil
+	})
+	return total, err
+}
+
+func statsOrDir(store index.Store, dir string) index.Stats {
+	st, err := store.Stats(context.Background())
+	if err != nil || st.IndexBytes == 0 {
+		n, _ := dirBytes(dir)
+		st.IndexBytes = n
+	}
+	return st
 }
 
 func hashWalk(root string) (int, int64, error) {
